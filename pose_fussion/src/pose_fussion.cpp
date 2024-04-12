@@ -1,0 +1,73 @@
+#include "pose_fussion.hpp"
+
+namespace pose_fusion {
+PoseFussion::PoseFussion(/* args */) {
+    //
+}
+PoseFussion::~PoseFussion() {
+    //
+}
+
+void PoseFussion::IMUProcess(const IMU& imu) {
+    // IMU 处理函数
+    if (!imu_init.InitSuccess()) {
+        imu_init.AddIMU(imu);
+        return;
+    }
+
+    /// 需要IMU初始化
+    if (!imu_inited) {
+        // 读取初始零偏，设置ESKF
+        ESKF_Options options;
+        // 噪声由初始化器估计
+        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
+        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity());
+        imu_inited = true;
+        return;
+    }
+
+    if (!gnss_inited) {
+        /// 等待有效的RTK数据
+        return;
+    }
+
+    /// GNSS 也接收到之后，再开始进行预测
+    eskf.Predict(imu);
+
+    /// predict就会更新ESKF，所以此时就可以发送数据
+    state_ = eskf.GetNominalState();
+}
+void PoseFussion::GNSSProcess(const GNSS& gnss) {
+    // GNSS 处理函数
+    if (!imu_inited) {
+        return;
+    }
+
+    pose_fusion::GNSS gnss_convert = gnss;
+    if (!pose_fusion::ConvertGps2UTM(gnss_convert, antenna_pos, antenna_angle)) {
+        return;
+    }
+
+    /// 去掉原点
+    if (!first_gnss_set) {
+        origin = gnss_convert.utm_pose_.translation();
+        first_gnss_set = true;
+    }
+    gnss_convert.utm_pose_.translation() -= origin;
+
+    eskf.ObserveGps(gnss_convert);
+
+    state_ = eskf.GetNominalState();
+
+    gnss_inited = true;
+}
+void PoseFussion::OdomProcess(const Odom& odom) {
+    // Odom 处理函数，本章Odom只给初始化使用
+    imu_init.AddOdom(odom);
+    if (use_odom_ && imu_inited && gnss_inited) {
+        eskf.ObserveWheelSpeed(odom);
+    }
+}
+
+}  // namespace pose_fusion

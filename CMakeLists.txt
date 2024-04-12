@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.1.0)
+project(pose_fussion)
+
+
+set(OUT_PUT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/output/)
+set(EXECUTABLE_OUTPUT_PATH ${OUT_PUT_PATH}/bin/)
+set(LIBRARY_OUTPUT_PATH ${OUT_PUT_PATH}/lib/)
+set(LIB_DIR_EIGEN   "${ROOT_CMAKE_DIR}/third_party/eigen-3.3.7/")
+
+add_subdirectory(third_party)
+
+file(GLOB_RECURSE  SRCS "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/*.cpp")
+
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/include/)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/eigen-3.3.7/include/)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/utm/)
+
+
+list(APPEND SRC_LIST ${SRCS})
+
+add_executable(pose_fussion ${SRC_LIST})
+add_dependencies(pose_fussion utmlib)
+target_link_libraries(pose_fussion ${POSE_FUSSION_LIBS} utmlib)

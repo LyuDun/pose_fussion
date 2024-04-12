@@ -1,0 +1,186 @@
+#include "eskf.hpp"
+
+namespace pose_fusion {
+
+bool ESKF::Predict(const IMU& imu) {
+    assert(imu.timestamp_ >= current_time_);
+
+    double dt = imu.timestamp_ - current_time_;
+    if (dt > (5 * options_.imu_dt_) || dt < 0) {
+        // 时间间隔不对，可能是第一个IMU数据，没有历史信息
+        // LOG(INFO) << "skip this imu because dt_ = " << dt;
+        std::cout << "skip this imu because dt_ = " << dt << std::endl;
+        current_time_ = imu.timestamp_;
+        return false;
+    }
+
+    // nominal state 递推
+    VecT new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
+    VecT new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
+    SO3 new_R = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+
+    R_ = new_R;
+    v_ = new_v;
+    p_ = new_p;
+    // 其余状态维度不变
+
+    // error state 递推
+    // 计算运动过程雅可比矩阵 F，见(3.47)
+    // F实际上是稀疏矩阵，也可以不用矩阵形式进行相乘而是写成散装形式，这里为了教学方便，使用矩阵形式
+    Mat18T F = Mat18T::Identity();                                                 // 主对角线
+    F.template block<3, 3>(0, 3) = Mat3T::Identity() * dt;                         // p 对 v
+    F.template block<3, 3>(3, 6) = -R_.matrix() * SO3::hat(imu.acce_ - ba_) * dt;  // v对theta
+    F.template block<3, 3>(3, 12) = -R_.matrix() * dt;                             // v 对 ba
+    F.template block<3, 3>(3, 15) = Mat3T::Identity() * dt;                        // v 对 g
+    F.template block<3, 3>(6, 6) = SO3::exp(-(imu.gyro_ - bg_) * dt).matrix();     // theta 对 theta
+    F.template block<3, 3>(6, 9) = -Mat3T::Identity() * dt;                        // theta 对 bg
+
+    // mean and cov prediction
+    dx_ = F * dx_;  // 这行其实没必要算，dx_在重置之后应该为零，因此这步可以跳过，但F需要参与Cov部分计算，所以保留
+    cov_ = F * cov_.eval() * F.transpose() + Q_;
+    current_time_ = imu.timestamp_;
+    return true;
+}
+
+
+bool ESKF::ObserveWheelSpeed(const Odom& odom) {
+    assert(odom.timestamp_ >= current_time_);
+    // odom 修正以及雅可比
+    // 使用三维的轮速观测，H为3x18，大部分为零
+    Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
+    H.template block<3, 3>(0, 3) = Mat3T::Identity();
+
+    // 卡尔曼增益
+    Eigen::Matrix<double, 18, 3> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + odom_noise_).inverse();
+
+    // velocity obs
+    double velo_l = options_.wheel_radius_ * odom.left_pulse_ / options_.circle_pulse_ * 2 * M_PI / options_.odom_span_;
+    double velo_r =
+        options_.wheel_radius_ * odom.right_pulse_ / options_.circle_pulse_ * 2 * M_PI / options_.odom_span_;
+    double average_vel = 0.5 * (velo_l + velo_r);
+
+    VecT vel_odom(average_vel, 0.0, 0.0);
+    VecT vel_world = R_ * vel_odom;
+
+    dx_ = K * (vel_world - v_);
+
+    // update cov
+    cov_ = (Mat18T::Identity() - K * H) * cov_;
+
+    UpdateAndReset();
+    return true;
+}
+
+bool ESKF::ObserveGps(const GNSS& gnss) {
+    /// GNSS 观测的修正
+    assert(gnss.unix_time_ >= current_time_);
+
+    if (first_gnss_) {
+        R_ = gnss.utm_pose_.so3();
+        p_ = gnss.utm_pose_.translation();
+        first_gnss_ = false;
+        current_time_ = gnss.unix_time_;
+        return true;
+    }
+
+    ObserveSE3(gnss.utm_pose_, options_.gnss_pos_noise_, options_.gnss_ang_noise_);
+    current_time_ = gnss.unix_time_;
+
+    return true;
+}
+
+bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, bool update_R) {
+    /// 既有旋转，也有平移
+    /// 观测状态变量中的p, R，H为6x18，其余为零
+    Eigen::Matrix<double, 6, 18> H = Eigen::Matrix<double, 6, 18>::Zero();
+    H.template block<3, 3>(0, 0) = Mat3T::Identity();  // P部分
+    if (update_R) H.template block<3, 3>(3, 6) = Mat3T::Identity();  // R部分（3.66)
+
+    // 卡尔曼增益和更新过程
+    Vec6d noise_vec;
+    noise_vec << trans_noise, trans_noise, trans_noise, ang_noise, ang_noise, ang_noise;
+
+    Mat6d V = noise_vec.asDiagonal();
+    Eigen::Matrix<double, 18, 6> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + V).inverse();
+
+    // 更新x和cov
+    Vec6d innov = Vec6d::Zero();
+    innov.template head<3>() = (pose.translation() - p_);          // 平移部分
+    if (update_R)  innov.template tail<3>() = (R_.inverse() * pose.so3()).log();  // 旋转部分(3.67)
+
+    dx_ = K * innov;
+    cov_ = (Mat18T::Identity() - K * H) * cov_;
+
+    UpdateAndReset();
+    return true;
+}
+
+/**
+ * 设置初始条件
+ * @param options 噪声项配置
+ * @param init_bg 初始零偏 陀螺
+ * @param init_ba 初始零偏 加计
+ * @param gravity 重力
+ */
+void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity) {
+    BuildNoise(options);
+    options_ = options;
+    bg_ = init_bg;
+    ba_ = init_ba;
+    g_ = gravity;
+    cov_ = Mat18T::Identity() * 1e-4;
+}
+
+void ESKF::BuildNoise(const ESKF_Options& options) {
+    double ev = options.acce_var_;
+    double et = options.gyro_var_;
+    double eg = options.bias_gyro_var_;
+    double ea = options.bias_acce_var_;
+
+    double ev2 = ev;  // * ev;
+    double et2 = et;  // * et;
+    double eg2 = eg;  // * eg;
+    double ea2 = ea;  // * ea;
+
+    // 设置过程噪声
+    Q_.diagonal() << 0, 0, 0, ev2, ev2, ev2, et2, et2, et2, eg2, eg2, eg2, ea2, ea2, ea2, 0, 0, 0;
+
+    // 设置里程计噪声
+    double o2 = options_.odom_var_ * options_.odom_var_;
+    odom_noise_.diagonal() << o2, o2, o2;
+
+    // 设置GNSS状态
+    double gp2 = options.gnss_pos_noise_ * options.gnss_pos_noise_;
+    double gh2 = options.gnss_height_noise_ * options.gnss_height_noise_;
+    double ga2 = options.gnss_ang_noise_ * options.gnss_ang_noise_;
+    gnss_noise_.diagonal() << gp2, gp2, gh2, ga2, ga2, ga2;
+}
+
+/// 更新名义状态变量，重置error state
+void ESKF::UpdateAndReset() {
+    p_ += dx_.template block<3, 1>(0, 0);
+    v_ += dx_.template block<3, 1>(3, 0);
+    R_ = R_ * SO3::exp(dx_.template block<3, 1>(6, 0));
+
+    if (options_.update_bias_gyro_) {
+        bg_ += dx_.template block<3, 1>(9, 0);
+    }
+
+    if (options_.update_bias_acce_) {
+        ba_ += dx_.template block<3, 1>(12, 0);
+    }
+
+    g_ += dx_.template block<3, 1>(15, 0);
+
+    ProjectCov();
+    dx_.setZero();
+}
+
+/// 对P阵进行投影，参考式(3.63)
+void ESKF::ProjectCov() {
+    Mat18T J = Mat18T::Identity();
+    J.template block<3, 3>(6, 6) = Mat3T::Identity() - 0.5 * SO3::hat(dx_.template block<3, 1>(6, 0));
+    cov_ = J * cov_ * J.transpose();
+}
+
+}  // namespace pose_fusion
