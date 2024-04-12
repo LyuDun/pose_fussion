@@ -31,6 +31,38 @@ struct NavState {
     /// 转换到Sophus
     Sophus::SE3<T> GetSE3() const { return SE3(R_, p_); }
 
+    /**
+     * @brief 获取坐标
+     * 
+     * @param x 
+     * @param y 
+     * @param z 
+     */
+    void GetPose(double &x, double &y, double &z) {
+        x = p_(0, 0);
+        y = p_(1, 0);
+        z = p_(2, 0);
+    }
+
+    /**
+     * @brief 获取
+     * 
+     * @param roll 横滚角
+     * @param pitch 俯仰角
+     * @param yaw 航向
+     */
+    void GetRollPitchYaw(double& roll, double& pitch, double& yaw) {
+        // ZYX顺序
+        // Vec3d euler_angles = SE3(R_, p_).unit_quaternion().toRotationMatrix().eulerAngles(2, 1, 0);
+        // Vec3d euler_angles = R_.unit_quaternion().toRotationMatrix().eulerAngles(2, 1, 0);
+        // roll               = euler_angles(0);
+        // pitch              = euler_angles(1);
+        // yaw                = euler_angles(2);
+        roll  = R_.angleX();
+        pitch = R_.angleY();
+        yaw   = R_.angleZ();
+    }
+
     friend std::ostream& operator<<(std::ostream& os, const NavState<T>& s) {
         os << "p: " << s.p_.transpose() << ", v: " << s.v_.transpose()
            << ", q: " << s.R_.unit_quaternion().coeffs().transpose() << ", bg: " << s.bg_.transpose()

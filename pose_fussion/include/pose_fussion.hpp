@@ -24,7 +24,7 @@ class PoseFussion {
     // 初始化器
     pose_fusion::StaticIMUInit imu_init;  // 使用默认配置
     pose_fusion::ESKF eskf;
-    bool use_odom_      = false;
+    bool use_odom_      = true;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;

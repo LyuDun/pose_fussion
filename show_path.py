@@ -1,15 +1,18 @@
 import os
+import math
 import numpy as np
 import matplotlib.pyplot as plt
 
 cwd = os.getcwd()
 print(cwd)
 
-data_in_path = os.path.join(cwd, "data/1.txt")
+data_in_path = os.path.join(cwd, "data/2.txt")
 gnss_value = [[], []]
 
-fussion_result_path = os.path.join(cwd, "data/out1.txt")
-fussion_result_value = [[], []]
+fussion_result_path = os.path.join(cwd, "data/out2.txt")
+index = []
+angle = []
+fussion_result_value = [[], [], [], []]
 
 
 def show_gnss():
@@ -32,13 +35,25 @@ def show_gnss():
 
 def show_result():
     with open(fussion_result_path, 'r') as rfile:
+        num = 0
         for row in rfile:
-            x, y, z = row.split(" ")
+            num += 1
+            if (num % 300 != 0):
+                continue
+            x, y, z, angle1, angle2, angle3 = row.split(" ")
+            print(x, y, z, angle1, angle2, angle3)
             fussion_result_value[0].append(float(x))
             fussion_result_value[1].append(float(y))
+            angle.append(float(angle3))
+            index.append(num)
+            fussion_result_value[2].append(math.cos(float(angle3)) * 0.1)
+            fussion_result_value[3].append(math.sin(float(angle3)) * 0.1)
+            # print(x, y,  math.sin(float(angle1)) * 0.1, math.cos(float(angle1)) * 0.1)
 
     # 绘制坐标数据
     plt.scatter(fussion_result_value[0], fussion_result_value[1], s=0.3)
+    # plt.quiver(fussion_result_value[0], fussion_result_value[1], fussion_result_value[2] , fussion_result_value[3])
+    # plt.plot(index, angle)
     plt.xlabel('X')
     plt.ylabel('Y')
     plt.title('fussion')
