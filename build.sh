@@ -9,6 +9,8 @@ if [ ! -d $default_build_dir ];then
     cmake ..
     make -j8
 else
+    rm -r $default_build_dir
+    mkdir $default_build_dir
     cd $default_build_dir
     cmake ..
     make -j8
