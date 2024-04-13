@@ -32,9 +32,9 @@ void ComputeMeanAndCovDiag(const C& data, D& mean, D& cov_diag, Getter&& getter)
     assert(len > 1);
     // clang-format off
     mean = std::accumulate(data.begin(), data.end(), D::Zero().eval(),
-                           [&getter](const D& sum, const auto& data) -> D { return sum + getter(data); }) / len;
+                           [&getter](const D& sum, const typename C::value_type& data) -> D { return sum + getter(data); }) / len;
     cov_diag = std::accumulate(data.begin(), data.end(), D::Zero().eval(),
-                               [&mean, &getter](const D& sum, const auto& data) -> D {
+                               [&mean, &getter](const D& sum, const typename C::value_type& data) -> D {
                                    return sum + (getter(data) - mean).cwiseAbs2().eval();
                                }) / (len - 1);
     // clang-format on
@@ -56,9 +56,9 @@ void ComputeMeanAndCov(const C& data, Eigen::Matrix<double, dim, 1>& mean, Eigen
 
     // clang-format off
     mean = std::accumulate(data.begin(), data.end(), Eigen::Matrix<double, dim, 1>::Zero().eval(),
-                           [&getter](const D& sum, const auto& data) -> D { return sum + getter(data); }) / len;
+                           [&getter](const D& sum, const typename C::value_type& data) -> D { return sum + getter(data); }) / len;
     cov = std::accumulate(data.begin(), data.end(), E::Zero().eval(),
-                          [&mean, &getter](const E& sum, const auto& data) -> E {
+                          [&mean, &getter](const E& sum, const typename C::value_type& data) -> E {
                               D v = getter(data) - mean;
                               return sum + v * v.transpose();
                           }) / (len - 1);
@@ -97,7 +97,7 @@ void ComputeMedian(const C& data, D& median, Getter&& getter) {
     assert(len > 1);
     std::vector<D> d;
     std::transform(data.begin(), data.end(), std::back_inserter(d),
-                   [&getter](const auto& data) { return getter(data); });
+                   [&getter](const typename C::value_type& data) { return getter(data); });
     size_t n = d.size() / 2;
     std::nth_element(d.begin(), d.begin() + n, d.end());
     median = d[n];
