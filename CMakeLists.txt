@@ -29,4 +29,4 @@ list(APPEND SRC_LIST ${SRCS})
 
 add_executable(pose_fussion ${SRC_LIST})
 add_dependencies(pose_fussion utmlib)
-target_link_libraries(pose_fussion ${POSE_FUSSION_LIBS} utmlib Eigen3::Eigen)
+target_link_libraries(pose_fussion ${POSE_FUSSION_LIBS} utmlib Eigen3::Eigen stdc++)
