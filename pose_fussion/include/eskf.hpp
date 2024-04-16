@@ -4,6 +4,7 @@
 #include "common/eigen_types.h"
 #include "common/gnss.h"
 #include "common/imu.h"
+#include "common/magnet.h"
 #include "common/math_utils.h"
 #include "common/nav_state.h"
 #include "common/odom.h"
@@ -29,6 +30,7 @@ class ESKF {
     using MotionNoiseT = Eigen::Matrix<double, 18, 18>;  // 运动噪声类型
     using OdomNoiseT = Eigen::Matrix<double, 3, 3>;      // 里程计噪声类型
     using GnssNoiseT = Eigen::Matrix<double, 6, 6>;      // GNSS噪声类型
+    using MagnetNoiseT = Eigen::Matrix<double, 3, 3>;    // 磁力计噪声类型
     using Mat18T = Eigen::Matrix<double, 18, 18>;        // 18维方差类型
     using NavStateT = NavState<double>;                  // 整体名义状态变量类型
 
@@ -42,9 +44,10 @@ class ESKF {
      * @param options 噪声项配置
      * @param init_bg 初始零偏 陀螺
      * @param init_ba 初始零偏 加计
+     * @param init_ba 初始零偏 磁力
      * @param gravity 重力
      */
-    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity = VecT(0, 0, -9.8));
+    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& init_bm, const VecT& gravity = VecT(0, 0, -9.8));
 
     /// 使用IMU递推
     bool Predict(const IMU& imu);
@@ -54,6 +57,9 @@ class ESKF {
 
     /// 使用GPS观测
     bool ObserveGps(const GNSS& gnss);
+
+    /// 使用磁力计观测
+    bool ObserveMagnet(const IMU& imu, const Magnet& mag);
 
     /**
      * 使用SE3进行观测
@@ -88,6 +94,9 @@ class ESKF {
     /// 获取重力
     Vec3d GetGravity() const { return g_; }
 
+    // 获取初始磁力
+    VecT  GetInitBm() const { return bm_; }
+
    private:
     void BuildNoise(const ESKF_Options& options);
 
@@ -98,10 +107,6 @@ class ESKF {
     void ProjectCov();
 
    private:
-
-
-
-
     /// 成员变量
     double current_time_ = 0.0;  // 当前时间
 
@@ -109,8 +114,11 @@ class ESKF {
     VecT p_ = VecT::Zero();
     VecT v_ = VecT::Zero();
     SO3 R_;
-    VecT bg_ = VecT::Zero();
-    VecT ba_ = VecT::Zero();
+
+    // 零偏
+    VecT bg_ = VecT::Zero(); // 陀螺初始零偏
+    VecT ba_ = VecT::Zero(); // 加计初始零偏
+    VecT bm_ = VecT::Zero(); // 磁力计初始零偏
     VecT g_{0, 0, -9.8};
 
     /// 误差状态
@@ -123,6 +131,7 @@ class ESKF {
     MotionNoiseT Q_ = MotionNoiseT::Zero();
     OdomNoiseT odom_noise_ = OdomNoiseT::Zero();
     GnssNoiseT gnss_noise_ = GnssNoiseT::Zero();
+    MagnetNoiseT mag_noise_ = MagnetNoiseT::Zero();
 
     /// 标志位
     bool first_gnss_ = true;  // 是否为第一个gnss数据

@@ -89,6 +89,49 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     return true;
 }
 
+/// 使用磁力计观测
+bool ESKF::ObserveMagnet(const IMU& imu, const Magnet& magnet) {
+    assert(magnet.timestamp_ >= current_time_);
+    Vec3d acc = imu.acce_;
+    Vec3d mag = magnet.mag_;
+    double accel_norm  = sqrt(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
+    double mag_norm    = sqrt(mag[0] * mag[0] + mag[1] * mag[1] + mag[2] * mag[2]);
+    double norm_acce_x = acc[0] / accel_norm;
+    double norm_acce_y = acc[1] / accel_norm;
+    double norm_acce_z = acc[2] / accel_norm;
+    double norm_mag_x  = mag[0] / mag_norm;
+    double norm_mag_y  = mag[1] / mag_norm;
+    double norm_mag_z  = mag[2] / mag_norm;
+    // Calculate roll and pitch angles using accelerometer
+    double roll  = atan2(norm_acce_y, sqrt(norm_acce_x * norm_acce_x + norm_acce_z * norm_acce_z));
+    double pitch = atan2(-norm_acce_x, sqrt(norm_acce_y * norm_acce_y + norm_acce_z * norm_acce_z));
+    // Calculate yaw angle using magnetometer
+    double mag_roll =
+        norm_mag_x * cos(pitch) + norm_mag_y * sin(roll) * sin(pitch) + norm_mag_z * cos(roll) * sin(pitch);
+    double mag_pitch = norm_mag_y * cos(roll) - norm_mag_z * sin(roll);
+    double mag_yaw  = atan2(-mag_pitch, mag_roll);
+    mag_yaw = mag_yaw * 180.0 / M_PI;
+    std::cout << "mag_yaw_: " << mag_yaw << std::endl;
+
+    // // mag 修正以及雅可比
+    // // H为3x18，大部分为零
+    // Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
+    // H.template block<3, 3>(0, 3) = Mat3T::Identity(); // R部分
+
+    // // 卡尔曼增益
+    // Eigen::Matrix<double, 18, 3> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + mag_noise_).inverse();
+
+    // // Mag
+    // double 
+    // dx_ = K * (vel_world - v_);
+
+    // // update cov
+    // cov_ = (Mat18T::Identity() - K * H) * cov_;
+
+    // UpdateAndReset();
+    return true;
+}
+
 bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, bool update_R) {
     /// 既有旋转，也有平移
     /// 观测状态变量中的p, R，H为6x18，其余为零
@@ -120,13 +163,15 @@ bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, boo
  * @param options 噪声项配置
  * @param init_bg 初始零偏 陀螺
  * @param init_ba 初始零偏 加计
+ * @param init_ba 初始零偏 磁力
  * @param gravity 重力
  */
-void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity) {
+void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& init_bm, const VecT& gravity) {
     BuildNoise(options);
     options_ = options;
     bg_ = init_bg;
     ba_ = init_ba;
+    bm_ = init_bm;
     g_ = gravity;
     cov_ = Mat18T::Identity() * 1e-4;
 }
@@ -148,6 +193,10 @@ void ESKF::BuildNoise(const ESKF_Options& options) {
     // 设置里程计噪声
     double o2 = options_.odom_var_ * options_.odom_var_;
     odom_noise_.diagonal() << o2, o2, o2;
+
+    // 设置磁力计噪声
+    double m2 = options_.mag_noise_ * options_.mag_noise_;
+    mag_noise_.diagonal() << m2, m2, m2;
 
     // 设置GNSS状态
     double gp2 = options.gnss_pos_noise_ * options.gnss_pos_noise_;

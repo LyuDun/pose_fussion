@@ -9,6 +9,7 @@
 
 compile/*
 output/*
+.vscode/*
 
 # Precompiled Headers
 *.gch

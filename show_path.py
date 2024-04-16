@@ -9,7 +9,7 @@ print(cwd)
 data_in_path = os.path.join(cwd, "data/2.txt")
 gnss_value = [[], []]
 
-fussion_result_path = os.path.join(cwd, "data/out2.txt")
+fussion_result_path = os.path.join(cwd, "data/imu_mag_out3.txt")
 index = []
 angle = []
 fussion_result_value = [[], [], [], []]
@@ -38,7 +38,7 @@ def show_result():
         num = 0
         for row in rfile:
             num += 1
-            if (num % 300 != 0):
+            if (num % 100 != 0):
                 continue
             x, y, z, angle1, angle2, angle3 = row.split(" ")
             print(x, y, z, angle1, angle2, angle3)
@@ -60,5 +60,5 @@ def show_result():
     plt.axis('equal')  # 设置X轴和Y轴比例相等
     plt.show()
 
-show_gnss()
+# show_gnss()
 show_result()

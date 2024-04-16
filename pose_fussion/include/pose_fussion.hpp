@@ -15,6 +15,8 @@ class PoseFussion {
     void IMUProcess(const IMU& imu);
     void GNSSProcess(const GNSS& gnss);
     void OdomProcess(const Odom& odom);
+    void MagnetProcess(const IMU& imu, const Magnet& magnet);
+    bool IsInit(const IMU& imu, const Magnet& magnet);
 
     NavStated GetFussionState() {
         return state_;
@@ -25,6 +27,7 @@ class PoseFussion {
     pose_fusion::StaticIMUInit imu_init;  // 使用默认配置
     pose_fusion::ESKF eskf;
     bool use_odom_      = true;
+    bool use_gnss_      = false;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
