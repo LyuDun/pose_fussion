@@ -45,6 +45,7 @@ class StaticIMUInit {
     Vec3d GetInitBa() const { return init_ba_; }
     Vec3d GetInitBm() const { return init_bm_; }
     Vec3d GetGravity() const { return gravity_; }
+    double GetOriginMagYaw() const {return origin_mag_yaw_;}
 
    private:
     /// 尝试对系统初始化
@@ -54,12 +55,12 @@ class StaticIMUInit {
     bool init_success_ = false;       // 初始化是否成功
     Vec3d cov_gyro_ = Vec3d::Zero();  // 陀螺测量噪声协方差（初始化时评估）
     Vec3d cov_acce_ = Vec3d::Zero();  // 加计测量噪声协方差（初始化时评估）
-    Vec3d cov_mag_ = Vec3d::Zero();  // 磁力计测量噪声协方差（初始化时评估）
+    Vec3d cov_mag_ = Vec3d::Zero();  // 磁力计计测量噪声协方差（初始化时评估）
     Vec3d init_bg_ = Vec3d::Zero();   // 陀螺初始零偏
     Vec3d init_ba_ = Vec3d::Zero();   // 加计初始零偏
     Vec3d init_bm_ = Vec3d::Zero();   // 磁力初始零偏
     Vec3d gravity_ = Vec3d::Zero();   // 重力
-    double origin_mag_yaw_ = 0.0;     // 初始的磁力计计算的航向角
+    double origin_mag_yaw_ = 0.0;     // 初始磁力计指向的航向角
     bool is_static_ = false;          // 标志车辆是否静止
     std::deque<IMU> init_imu_deque_;  // IMU初始化用的数据
     std::deque<Magnet> init_mag_deque_;  // 磁力计初始化用的数据

@@ -6,10 +6,10 @@ import matplotlib.pyplot as plt
 cwd = os.getcwd()
 print(cwd)
 
-data_in_path = os.path.join(cwd, "data/2.txt")
+data_in_path = os.path.join(cwd, "data/imu_mag_gnss.txt")
 gnss_value = [[], []]
 
-fussion_result_path = os.path.join(cwd, "data/imu_mag_out3.txt")
+fussion_result_path = os.path.join(cwd, "data/imu_mag_gnss_out.txt")
 index = []
 angle = []
 fussion_result_value = [[], [], [], []]

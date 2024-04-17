@@ -30,7 +30,7 @@ class ESKF {
     using MotionNoiseT = Eigen::Matrix<double, 18, 18>;  // 运动噪声类型
     using OdomNoiseT = Eigen::Matrix<double, 3, 3>;      // 里程计噪声类型
     using GnssNoiseT = Eigen::Matrix<double, 6, 6>;      // GNSS噪声类型
-    using MagnetNoiseT = Eigen::Matrix<double, 3, 3>;    // 磁力计噪声类型
+    using MagNoiseT = Eigen::Matrix<double, 3, 3>;      // 磁力计噪声类型
     using Mat18T = Eigen::Matrix<double, 18, 18>;        // 18维方差类型
     using NavStateT = NavState<double>;                  // 整体名义状态变量类型
 
@@ -47,7 +47,7 @@ class ESKF {
      * @param init_ba 初始零偏 磁力
      * @param gravity 重力
      */
-    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& init_bm, const VecT& gravity = VecT(0, 0, -9.8));
+    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity = VecT(0, 0, -9.8), const double& origin_mag_yaw = 0.0);
 
     /// 使用IMU递推
     bool Predict(const IMU& imu);
@@ -58,8 +58,8 @@ class ESKF {
     /// 使用GPS观测
     bool ObserveGps(const GNSS& gnss);
 
-    /// 使用磁力计观测
-    bool ObserveMagnet(const IMU& imu, const Magnet& mag);
+    // 使用磁力计数据进行观测
+    bool ObserveMag(const Vec3d& mag);
 
     /**
      * 使用SE3进行观测
@@ -115,11 +115,11 @@ class ESKF {
     VecT v_ = VecT::Zero();
     SO3 R_;
 
-    // 零偏
-    VecT bg_ = VecT::Zero(); // 陀螺初始零偏
-    VecT ba_ = VecT::Zero(); // 加计初始零偏
-    VecT bm_ = VecT::Zero(); // 磁力计初始零偏
+    // 初始值
+    VecT bg_ = VecT::Zero();
+    VecT ba_ = VecT::Zero();
     VecT g_{0, 0, -9.8};
+    double origin_mag_yaw_ = 0.0;
 
     /// 误差状态
     Vec18T dx_ = Vec18T::Zero();
@@ -131,7 +131,7 @@ class ESKF {
     MotionNoiseT Q_ = MotionNoiseT::Zero();
     OdomNoiseT odom_noise_ = OdomNoiseT::Zero();
     GnssNoiseT gnss_noise_ = GnssNoiseT::Zero();
-    MagnetNoiseT mag_noise_ = MagnetNoiseT::Zero();
+    MagNoiseT mag_noise_   = MagNoiseT::Zero();
 
     /// 标志位
     bool first_gnss_ = true;  // 是否为第一个gnss数据

@@ -11,6 +11,13 @@ PoseFussion::~PoseFussion() {
 void PoseFussion::IMUProcess(const IMU& imu) {
     // IMU 处理函数
     if (!imu_inited) {
+        // 读取初始零偏，设置ESKF
+        ESKF_Options options;
+        // 噪声由初始化器估计
+        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
+        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity(), imu_init.GetOriginMagYaw());
+        imu_inited = true;
         return;
     }
 
@@ -56,31 +63,8 @@ void PoseFussion::OdomProcess(const Odom& odom) {
         eskf.ObserveWheelSpeed(odom);
     }
 }
-void PoseFussion::MagnetProcess(const IMU& imu, const Magnet& magnet) {
-    if (!imu_inited) {
-        return;
-    }
-
-    eskf.ObserveMagnet(imu, magnet);
-}
-
-bool PoseFussion::IsInit(const IMU& imu, const Magnet& magnet) {
-    if (imu_inited) {
-        return true;
-    }
-    if (!imu_init.InitSuccess()) {
-        imu_init.AddIMUMagnet(imu, magnet);
-        return false;
-    }
-    // 读取初始零偏，设置ESKF
-    ESKF_Options options;
-    // 噪声由初始化器估计
-    options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
-    options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
-    options.mag_var_ = sqrt(imu_init.GetCovMag()[0]);
-    eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetInitBm(), imu_init.GetGravity());
-    imu_inited = true;
-    return true;
+void PoseFussion::MagProcess(const Vec3d& mag) {
+    eskf.ObserveMag(mag);
 }
 
 }  // namespace pose_fusion

@@ -8,8 +8,8 @@ int main(int argc, char** argv) {
 
     pose_fusion::PoseFussion pose_fusion_act;
 
-    std::ifstream fin("../../data/imu_mag3.txt");
-    std::ofstream fout("../../data/imu_mag_out3.txt");
+    std::ifstream fin("../../data/imu_mag_gnss.txt");
+    std::ofstream fout("../../data/imu_mag_gnss_out.txt");
 
     if (!fin) {
         std::cout << "未能找到文件" << std::endl;
@@ -36,13 +36,9 @@ int main(int argc, char** argv) {
 
         if (data_type == "IMU") {
             double time, gx, gy, gz, ax, ay, az, mx, my, mz = 0.0;
-            // ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
             ss >> time >> gx >> gy >> gz >> ax >> ay >> az >> mx >> my >> mz;
-            bool is_init = pose_fusion_act.IsInit(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)), pose_fusion::Magnet(time, Vec3d(mx, my, mz)));
-            if (is_init) {
-                pose_fusion_act.IMUProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)));
-                pose_fusion_act.MagnetProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)), pose_fusion::Magnet(time, Vec3d(mx, my, mz)));
-            }
+            pose_fusion_act.IMUProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az), Vec3d(mx, my, mz)));
+            // pose_fusion_act.MagProcess(Vec3d(mx, my, mz));
         } else if (data_type == "ODOM") {
             double time, wl, wr;
             ss >> time >> wl >> wr;
@@ -61,7 +57,7 @@ int main(int argc, char** argv) {
         fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
-        // std::cout << x << " " << y << " " << z << std::endl;
+        std::cout << x << " " << y << std::endl;
     }
 
     if (fout.is_open()) fout.close();

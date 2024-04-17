@@ -8,6 +8,7 @@
 // #include <map>
 // #include <numeric>
 // #include <opencv2/core.hpp>
+#include "eigen_types.h"
 
 /// 常用的数学函数
 namespace pose_fusion::math {
@@ -16,6 +17,32 @@ namespace pose_fusion::math {
 constexpr double kDEG2RAD = M_PI / 180.0;  // deg->rad
 constexpr double kRAD2DEG = 180.0 / M_PI;  // rad -> deg
 constexpr double G_m_s2 = 9.81;            // 重力大小
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#ifndef M_2PI
+#define M_2PI (M_PI * 2)
+#endif
+
+#ifndef M_PI2
+#define M_PI2 (M_PI / 2)
+#endif
+
+#define WRAP_TO_2PI(phi) fmod((phi + M_2PI), M_2PI)
+
+// #define WRAP_TO_PI(phi)   fmod((phi + M_PI), M_2PI) - M_PI
+
+#define WRAP_TO_PI(phi) static_cast<float>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
+
+#ifndef DEG2RAD
+#define DEG2RAD(angle) ((angle * M_PI) / 180)
+#endif
+
+#ifndef RAD2DEG
+#define RAD2DEG(phi) (phi * 180 / M_PI)
+#endif
 
 // 非法定义
 constexpr size_t kINVALID_ID = std::numeric_limits<size_t>::max();
