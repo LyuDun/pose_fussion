@@ -4,7 +4,7 @@
 #include "common/eigen_types.h"
 #include "common/gnss.h"
 #include "common/imu.h"
-#include "common/magnet.h"
+#include "common/mag.h"
 #include "common/math_utils.h"
 #include "common/nav_state.h"
 #include "common/odom.h"
@@ -59,7 +59,7 @@ class ESKF {
     bool ObserveGps(const GNSS& gnss);
 
     // 使用磁力计数据进行观测
-    bool ObserveMag(const Vec3d& mag);
+    bool ObserveMag(const Mag& magnet);
 
     /**
      * 使用SE3进行观测
@@ -93,9 +93,6 @@ class ESKF {
 
     /// 获取重力
     Vec3d GetGravity() const { return g_; }
-
-    // 获取初始磁力
-    VecT  GetInitBm() const { return bm_; }
 
    private:
     void BuildNoise(const ESKF_Options& options);

@@ -27,7 +27,7 @@ struct ESKF_Options {
     double gnss_ang_noise_ = 1.0 * pose_fusion::math::kDEG2RAD;  // GNSS旋转噪声
 
     // 磁力计观测参数
-    double mag_noise_ = 0.2;    // 磁力计测量噪声
+    double mag_noise_ = 0.05;    // 磁力计测量噪声
 
     /// 其他配置
     bool update_bias_gyro_ = true;  // 是否更新陀螺bias

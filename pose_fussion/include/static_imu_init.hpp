@@ -3,9 +3,9 @@
 
 #include <deque>
 
+#include "common/mag.h"
 #include "common/imu.h"
 #include "common/odom.h"
-#include "common/magnet.h"
 #include "common/math_utils.h"
 #include "common/eigen_types.h"
 #include "pose_fussion_struct.hpp"
@@ -32,7 +32,7 @@ class StaticIMUInit {
     /// 添加轮速数据
     bool AddOdom(const Odom& odom);
     // 添加IMU和磁力计数据
-    bool AddIMUMagnet(const IMU& imu, const Magnet& magnet);
+    bool AddIMUMag(const IMU& imu, const Mag& mag);
 
     /// 判定初始化是否成功
     bool InitSuccess() const { return init_success_; }
@@ -63,7 +63,7 @@ class StaticIMUInit {
     double origin_mag_yaw_ = 0.0;     // 初始磁力计指向的航向角
     bool is_static_ = false;          // 标志车辆是否静止
     std::deque<IMU> init_imu_deque_;  // IMU初始化用的数据
-    std::deque<Magnet> init_mag_deque_;  // 磁力计初始化用的数据
+    std::deque<Mag> init_mag_deque_;  // 磁力计初始化用的数据
     double current_time_ = 0.0;       // 当前时间
     double init_start_time_ = 0.0;    // 静止的初始时间
 };

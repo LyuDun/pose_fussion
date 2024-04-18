@@ -52,8 +52,8 @@ bool StaticIMUInit::AddOdom(const Odom& odom) {
     return true;
 }
 
-// 添加IMU和磁力计数据
-bool StaticIMUInit::AddIMUMagnet(const IMU& imu, const Magnet& magnet) {
+// 添加IMU和磁力计数据进行初始化
+bool StaticIMUInit::AddIMUMag(const IMU& imu, const Mag& magnet) {
     if (init_success_) {
         return true;
     }
@@ -99,7 +99,7 @@ bool StaticIMUInit::TryInit() {
     Vec3d mean_gyro, mean_acce, mean_mag;
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_gyro, cov_gyro_, [](const IMU& imu) { return imu.gyro_; });
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_acce, cov_acce_, [this](const IMU& imu) { return imu.acce_; });
-    math::ComputeMeanAndCovDiag(init_imu_deque_, mean_mag, cov_mag_, [this](const IMU& imu) { return imu.mag_; });
+    math::ComputeMeanAndCovDiag(init_mag_deque_, mean_mag, cov_mag_, [this](const Mag& magnet) { return magnet.mag_; });
 
     // 以acce均值为方向，取9.8长度为重力
     std::cout << "mean acce: " << mean_acce.transpose() << std::endl;
