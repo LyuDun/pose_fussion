@@ -10,24 +10,10 @@ PoseFussion::~PoseFussion() {
 
 void PoseFussion::IMUProcess(const IMU& imu) {
     // IMU 处理函数
-    if (!imu_init.InitSuccess()) {
-        imu_init.AddIMU(imu);
-        return;
-    }
-
-    /// 需要IMU初始化
     if (!imu_inited) {
-        // 读取初始零偏，设置ESKF
-        ESKF_Options options;
-        // 噪声由初始化器估计
-        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
-        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
-        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity());
-        imu_inited = true;
         return;
     }
-
-    if (!gnss_inited) {
+    if (use_gnss_ && !gnss_inited) {
         /// 等待有效的RTK数据
         return;
     }
@@ -40,6 +26,9 @@ void PoseFussion::IMUProcess(const IMU& imu) {
 }
 void PoseFussion::GNSSProcess(const GNSS& gnss) {
     // GNSS 处理函数
+    if (!use_gnss_) {
+        return;
+    }
     if (!imu_inited) {
         return;
     }
@@ -69,5 +58,33 @@ void PoseFussion::OdomProcess(const Odom& odom) {
         eskf.ObserveWheelSpeed(odom);
     }
 }
-
+void PoseFussion::MagProcess(const Mag& magnet) {
+    if (!use_mag_) {
+        return;
+    }
+    if (!imu_inited) {
+        return;
+    }
+    eskf.ObserveMag(magnet);
+}
+void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
+    if (!imu_init.InitSuccess()) {
+        imu_init.AddIMUMag(imu, magnet);
+    } else {
+        // 读取初始零偏，设置ESKF
+        ESKF_Options options;
+        // 噪声由初始化器估计
+        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
+        eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity(), imu_init.GetOriginMagYaw());
+        imu_inited = true;
+        return;
+    }
+}
+void PoseFussion::GetPose(double &x, double &y, double &z) {
+    state_.GetPose(x, y, z);
+}
+void PoseFussion::GetRotation(double &roll, double &pitch, double &yaw) {
+    state_.GetRollPitchYaw(roll, pitch, yaw);
+}
 }  // namespace pose_fusion

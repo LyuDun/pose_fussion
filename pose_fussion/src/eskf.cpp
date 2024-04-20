@@ -17,7 +17,7 @@ bool ESKF::Predict(const IMU& imu) {
     // nominal state 递推
     VecT new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
     VecT new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
-    SO3 new_R = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+    SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
 
     R_ = new_R;
     v_ = new_v;
@@ -76,7 +76,12 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     assert(gnss.unix_time_ >= current_time_);
 
     if (first_gnss_) {
-        R_ = gnss.utm_pose_.so3();
+        // R_ = gnss.utm_pose_.so3();
+        Eigen::Matrix3d modified_rotation;
+        modified_rotation = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
+                            Eigen::AngleAxisd(0, Eigen::Vector3d::UnitY()) *
+                            Eigen::AngleAxisd(0, Eigen::Vector3d::UnitX());
+        R_ = modified_rotation;
         p_ = gnss.utm_pose_.translation();
         first_gnss_ = false;
         current_time_ = gnss.unix_time_;
@@ -86,6 +91,32 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     ObserveSE3(gnss.utm_pose_, options_.gnss_pos_noise_, options_.gnss_ang_noise_);
     current_time_ = gnss.unix_time_;
 
+    return true;
+}
+
+// 使用磁力计数据进行观测
+bool ESKF::ObserveMag(const Mag& magnet) {
+    // 计算未矫正前的航向
+    Vec3d normalized_mag = magnet.mag_.normalized();
+    double heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
+    // Step 2: 获取倾斜角度
+    double roll  = R_.angleX();
+    double pitch = R_.angleY();
+    double yaw   = R_.angleZ();
+    // Step 3: 校正航向角
+    double corr_yaw = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
+    double yaw_diff = WRAP_TO_PI((origin_mag_yaw_ - corr_yaw) - yaw);
+
+    // 使用磁力计观测yaw，H为3x18，大部分为零
+    Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
+    H.template block<3, 3>(0, 6)   = Mat3T::Identity();
+    // 卡尔曼增益
+    Eigen::Matrix<double, 18, 3> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + mag_noise_).inverse();
+    Eigen::Vector3d error_(0.0, 0.0, yaw_diff);
+    dx_ = K * error_;
+    // update cov
+    cov_ = (Mat18T::Identity() - K * H) * cov_;
+    UpdateAndReset();
     return true;
 }
 
@@ -120,14 +151,16 @@ bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, boo
  * @param options 噪声项配置
  * @param init_bg 初始零偏 陀螺
  * @param init_ba 初始零偏 加计
+ * @param init_ba 初始零偏 磁力
  * @param gravity 重力
  */
-void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity) {
+void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity, const double& origin_mag_yaw) {
     BuildNoise(options);
     options_ = options;
     bg_ = init_bg;
     ba_ = init_ba;
     g_ = gravity;
+    origin_mag_yaw_ = origin_mag_yaw;
     cov_ = Mat18T::Identity() * 1e-4;
 }
 
@@ -148,6 +181,10 @@ void ESKF::BuildNoise(const ESKF_Options& options) {
     // 设置里程计噪声
     double o2 = options_.odom_var_ * options_.odom_var_;
     odom_noise_.diagonal() << o2, o2, o2;
+
+    // 设置磁力计噪声
+    double m2 = 0.2 * 0.2;
+    mag_noise_.diagonal() << m2, m2, m2;
 
     // 设置GNSS状态
     double gp2 = options.gnss_pos_noise_ * options.gnss_pos_noise_;

@@ -4,6 +4,7 @@
 #include "common/eigen_types.h"
 #include "common/gnss.h"
 #include "common/imu.h"
+#include "common/mag.h"
 #include "common/math_utils.h"
 #include "common/nav_state.h"
 #include "common/odom.h"
@@ -29,6 +30,7 @@ class ESKF {
     using MotionNoiseT = Eigen::Matrix<double, 18, 18>;  // 运动噪声类型
     using OdomNoiseT = Eigen::Matrix<double, 3, 3>;      // 里程计噪声类型
     using GnssNoiseT = Eigen::Matrix<double, 6, 6>;      // GNSS噪声类型
+    using MagNoiseT = Eigen::Matrix<double, 3, 3>;      // 磁力计噪声类型
     using Mat18T = Eigen::Matrix<double, 18, 18>;        // 18维方差类型
     using NavStateT = NavState<double>;                  // 整体名义状态变量类型
 
@@ -42,9 +44,10 @@ class ESKF {
      * @param options 噪声项配置
      * @param init_bg 初始零偏 陀螺
      * @param init_ba 初始零偏 加计
+     * @param init_ba 初始零偏 磁力
      * @param gravity 重力
      */
-    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity = VecT(0, 0, -9.8));
+    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity = VecT(0, 0, -9.8), const double& origin_mag_yaw = 0.0);
 
     /// 使用IMU递推
     bool Predict(const IMU& imu);
@@ -54,6 +57,9 @@ class ESKF {
 
     /// 使用GPS观测
     bool ObserveGps(const GNSS& gnss);
+
+    // 使用磁力计数据进行观测
+    bool ObserveMag(const Mag& magnet);
 
     /**
      * 使用SE3进行观测
@@ -98,10 +104,6 @@ class ESKF {
     void ProjectCov();
 
    private:
-
-
-
-
     /// 成员变量
     double current_time_ = 0.0;  // 当前时间
 
@@ -109,9 +111,12 @@ class ESKF {
     VecT p_ = VecT::Zero();
     VecT v_ = VecT::Zero();
     SO3 R_;
+
+    // 初始值
     VecT bg_ = VecT::Zero();
     VecT ba_ = VecT::Zero();
     VecT g_{0, 0, -9.8};
+    double origin_mag_yaw_ = 0.0;
 
     /// 误差状态
     Vec18T dx_ = Vec18T::Zero();
@@ -123,6 +128,7 @@ class ESKF {
     MotionNoiseT Q_ = MotionNoiseT::Zero();
     OdomNoiseT odom_noise_ = OdomNoiseT::Zero();
     GnssNoiseT gnss_noise_ = GnssNoiseT::Zero();
+    MagNoiseT mag_noise_   = MagNoiseT::Zero();
 
     /// 标志位
     bool first_gnss_ = true;  // 是否为第一个gnss数据

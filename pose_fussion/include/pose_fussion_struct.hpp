@@ -10,8 +10,10 @@ struct ESKF_Options {
     // NOTE IMU噪声项都为离散时间，不需要再乘dt，可以由初始化器指定IMU噪声
     double gyro_var_ = 1e-5;       // 陀螺测量标准差
     double acce_var_ = 1e-2;       // 加计测量标准差
+    double mag_var_  = 1e-2;       // 磁力计测量标准差
     double bias_gyro_var_ = 1e-6;  // 陀螺零偏游走标准差
     double bias_acce_var_ = 1e-4;  // 加计零偏游走标准差
+    double bias_mag_var_  = 1e-3;  // 磁力计零偏游走标准差
 
     /// 里程计参数
     double odom_var_ = 0.5;
@@ -24,6 +26,9 @@ struct ESKF_Options {
     double gnss_height_noise_ = 0.1;                // GNSS高度噪声
     double gnss_ang_noise_ = 1.0 * pose_fusion::math::kDEG2RAD;  // GNSS旋转噪声
 
+    // 磁力计观测参数
+    double mag_noise_ = 0.05;    // 磁力计测量噪声
+
     /// 其他配置
     bool update_bias_gyro_ = true;  // 是否更新陀螺bias
     bool update_bias_acce_ = true;  // 是否更新加计bias
@@ -32,7 +37,7 @@ struct ESKF_Options {
 struct StaticIMUInitOptions {
     StaticIMUInitOptions() = default;
     double init_time_seconds_ = 10.0;     // 静止时间
-    int init_imu_queue_max_size_ = 2000;  // 初始化IMU队列最大长度
+    int init_queue_max_size_ = 2000;  // 初始化IMU队列最大长度
     int static_odom_pulse_ = 5;           // 静止时轮速计输出噪声
     double max_static_gyro_var = 0.5;     // 静态下陀螺测量方差
     double max_static_acce_var = 0.05;    // 静态下加计测量方差

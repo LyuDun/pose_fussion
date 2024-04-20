@@ -6,10 +6,10 @@ import matplotlib.pyplot as plt
 cwd = os.getcwd()
 print(cwd)
 
-data_in_path = os.path.join(cwd, "data/2.txt")
+data_in_path = os.path.join(cwd, "data/4.txt")
 gnss_value = [[], []]
 
-fussion_result_path = os.path.join(cwd, "data/out2.txt")
+fussion_result_path = os.path.join(cwd, "data/4out.txt")
 index = []
 angle = []
 fussion_result_value = [[], [], [], []]
@@ -38,17 +38,20 @@ def show_result():
         num = 0
         for row in rfile:
             num += 1
-            if (num % 300 != 0):
+            if (num % 400 != 0):
                 continue
+            # if (num >= 20000):
+            #     break
             x, y, z, angle1, angle2, angle3 = row.split(" ")
-            print(x, y, z, angle1, angle2, angle3)
+            angle3_float = float(angle3) + math.pi / 2
+            print(x, y, angle3_float)
             fussion_result_value[0].append(float(x))
             fussion_result_value[1].append(float(y))
-            angle.append(float(angle3))
-            index.append(num)
-            fussion_result_value[2].append(math.cos(float(angle3)) * 0.1)
-            fussion_result_value[3].append(math.sin(float(angle3)) * 0.1)
-            # print(x, y,  math.sin(float(angle1)) * 0.1, math.cos(float(angle1)) * 0.1)
+            # angle.append(angle3_float)
+            # index.append(num)
+            fussion_result_value[2].append(math.cos(angle3_float) * 0.1)
+            fussion_result_value[3].append(math.sin(angle3_float) * 0.1)
+            print(x, y,  math.sin(float(angle1)) * 0.1, math.cos(float(angle1)) * 0.1)
 
     # 绘制坐标数据
     plt.scatter(fussion_result_value[0], fussion_result_value[1], s=0.3)
