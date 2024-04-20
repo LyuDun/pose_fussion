@@ -17,15 +17,13 @@ class PoseFussion {
     void OdomProcess(const Odom& odom);
     void MagProcess(const Mag& magnet);
     void InitProcess(const IMU& imu, const Mag& magnet);
-
-    NavStated GetFussionState() {
-        return state_;
-    }
     bool IsIMUInit() {
         return imu_inited;
     }
+    void GetPose(double &x, double &y, double &z);
+    void GetRotation(double &roll, double &pitch, double &yaw);
 
-   private:
+private:
     // 初始化器
     pose_fusion::StaticIMUInit imu_init;  // 使用默认配置
     pose_fusion::ESKF eskf;

@@ -61,10 +61,9 @@ int main(int argc, char** argv) {
             pose_fusion_act.InitProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)), pose_fusion::Mag(time, Vec3d(mx, my, mz)));
         }
         
-        pose_fusion::NavStated fussion_state = pose_fusion_act.GetFussionState();
         double x, y, z, roll, pitch, yaw = 0.0;
-        fussion_state.GetPose(x, y, z);
-        fussion_state.GetRollPitchYaw(roll, pitch, yaw);
+        pose_fusion_act.GetPose(x, y, z);
+        pose_fusion_act.GetRotation(roll, pitch, yaw);
         fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
