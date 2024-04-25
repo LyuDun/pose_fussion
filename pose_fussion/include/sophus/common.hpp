@@ -4,6 +4,9 @@
 #ifndef SOPHUS_COMMON_HPP
 #define SOPHUS_COMMON_HPP
 
+#define EIGEN_DONT_VECTORIZE
+#define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
