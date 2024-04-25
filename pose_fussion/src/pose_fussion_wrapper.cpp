@@ -16,7 +16,7 @@ extern void PoseFussio_Destory(void *obj) {
 extern bool PoseFussion_IsInit(void *obj) {
     return static_cast<pose_fusion::PoseFussion*>(obj)->IsIMUInit();
 }
-extern bool PoseFussion_TryInit(void *obj, double timestamp, double gx, double gy, double gz, double ax, double ay, double az, 
+extern void PoseFussion_TryInit(void *obj, double timestamp, double gx, double gy, double gz, double ax, double ay, double az, 
     double mx, double my, double mz) {
     static_cast<pose_fusion::PoseFussion *>(obj)->InitProcess(pose_fusion::IMU(timestamp, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)), pose_fusion::Mag(timestamp, Vec3d(mx, my, mz)));
 }
