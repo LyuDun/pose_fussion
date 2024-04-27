@@ -11,6 +11,7 @@
 #include "pose_fussion.hpp"
 
 typedef unsigned char uint8_t;
+
 uint8_t imu_type  = 0b10000000;
 uint8_t mag_type  = 0b01000000;
 uint8_t gnss_type = 0b00100000;
@@ -76,6 +77,12 @@ int main(int argc, char** argv) {
     char data_fussion_buffer[25];
     ssize_t bytesRead;
 
+    std::cout << "sizeof(standard_header):" << sizeof(standard_header) << std::endl;
+    std::cout << "sizeof(query_header):" << sizeof(query_header) << std::endl;
+    std::cout << "sizeof(data_in_buffer):" << sizeof(data_in_buffer) << std::endl;
+    std::cout << "sizeof(data_fussion_buffer):" << sizeof(data_fussion_buffer) << std::endl;
+    std::cout << "sizeof(SensorData):" << sizeof(SensorData) << std::endl;
+
     // 打开 /dev/ttyUSB0 串口端口
     const char* serial_port = "/dev/ttyUSB0";
     fd = open(serial_port, O_RDWR | O_NOCTTY);
@@ -127,17 +134,40 @@ int main(int argc, char** argv) {
 
         if (bytesRead > 0) {
             if (header_buffer[0] == standard_header[0] && header_buffer[1] == standard_header[1]) {
+                std::cout <<"写入帧" << std::endl;
                 // 写入帧
-                // 从串口读取数据
-                bytesRead = read(fd, data_in_buffer, sizeof(data_in_buffer));
-                if (bytesRead == -1) {
-                    std::cerr << "Error reading serial port." << std::endl;
-                    close(fd);
-                    return 1;
+                // 循环读取数据直到达到指定长度
+                int totalBytesRead = 0;
+                while (totalBytesRead < sizeof(SensorData)) {
+                    bytesRead = read(fd, data_in_buffer + totalBytesRead, sizeof(data_in_buffer) - totalBytesRead);
+                    if (bytesRead == -1) {
+                        std::cerr << "Error reading serial port." << std::endl;
+                        close(fd);
+                        return 1;
+                    }
+                    totalBytesRead += bytesRead;
+                    // std::cout << "totalBytesRead:" << totalBytesRead << std::endl;
                 }
-                if (bytesRead == sizeof(SensorData)) {
+                // std::cout << "totalBytesRead: " << totalBytesRead <<  "data_in_buffer size: " << sizeof(data_in_buffer) << std::endl;
+                if (totalBytesRead == sizeof(SensorData)) {
                     SensorData sensor_data;
                     std::memcpy(&sensor_data, data_in_buffer, sizeof(SensorData));
+                    if (sensor_data.update_type & imu_type) {
+                        printf("update imu  time%.4f gx:%.4f gy:%.4f gz:%.4f ax:%.4f ay:%.4f az:%.4f \n", sensor_data.imu_timestamp, 
+                        sensor_data.gx, sensor_data.gy, sensor_data.gz, sensor_data.ax, sensor_data.ay, sensor_data.az);
+                    }
+                    if (sensor_data.update_type & mag_type) {
+                        printf("update mag  time:%.4f mx:%.4f my:%.4f mz:%.4f \n", sensor_data.mag_timestamp, sensor_data.mx, sensor_data.my, sensor_data.mz);
+                    }
+                    if (sensor_data.update_type & gnss_type) {
+                        printf("update gnss time:%.4f type:%d lat:%.4f lon:%.4f alt:%.4f\n", sensor_data.gnss_timestamp, 
+                            sensor_data.gnss_type, sensor_data.lat, sensor_data.lon, sensor_data.alt);
+                    }
+                    if (sensor_data.update_type & odom_type) {
+                        printf("update odom time:%.4f lp:%.4f rp:%.4f\n", sensor_data.odom_timestamp, sensor_data.left_pulse, sensor_data.right_pulse);
+                    }
+
+
                     // xor校验
                     int buffer_size      = sizeof(data_in_buffer) / sizeof(char);
                     int buffer_data_size = buffer_size - 1;
@@ -160,13 +190,19 @@ int main(int argc, char** argv) {
                             Vec3d(sensor_data.gx, sensor_data.gy, sensor_data.gz), Vec3d(sensor_data.ax, sensor_data.ay, sensor_data.az)), 
                             pose_fusion::Mag(sensor_data.mag_timestamp, Vec3d(sensor_data.mx, sensor_data.my, sensor_data.mz)));
                         }
+                    } else {
+                        std::cout << "xor 校验不正确" << std::endl;
                     }
+                } else {
+                    std::cout << "长度不匹配" << std::endl;
                 }
             } else if (header_buffer[0] == query_header[0] && header_buffer[1] == query_header[1]) {
+                std::cout <<"查询帧" << std::endl;
                 // 查询帧
                 // 向串口返回数据
                 FussionData fussion_data;
                 double x, y, z, roll, pitch, yaw = 0.0;
+                printf("return x:%.4f y:%.4f z:%.4f roll:%.4f pitch:%.4f yaw:%.4f\n", x, y, z, roll, pitch, yaw);
                 pose_fusion_act.GetPose(x, y, z);
                 pose_fusion_act.GetRotation(roll, pitch, yaw);
                 fussion_data.x     = x;
@@ -182,6 +218,8 @@ int main(int argc, char** argv) {
                 char cal_xor                         = calculateXOR(data_fussion_buffer, buffer_data_size);
                 data_fussion_buffer[buffer_size - 1] = cal_xor;
 
+                // std::cout << "standard_header size:" << sizeof(standard_header) << std::endl;
+                // std::cout << "data_fussion_buffer size:" << sizeof(data_fussion_buffer) << std::endl;
                 // 写帧头
                 if (write(fd, standard_header, sizeof(standard_header)) < 0) {
                     std::cerr << "Error write serial port." << std::endl;
@@ -196,6 +234,8 @@ int main(int argc, char** argv) {
                 }
             }
         }
+
+        usleep(5000); // 休眠 5 毫秒
     }
 
     std::cout << "\r\n pose_fussion stop \r\n" << std::endl;

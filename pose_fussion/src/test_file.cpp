@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
     }
 
     if (fout.is_open()) fout.close();
