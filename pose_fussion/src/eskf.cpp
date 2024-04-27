@@ -3,7 +3,10 @@
 namespace pose_fusion {
 
 bool ESKF::Predict(const IMU& imu) {
-    assert(imu.timestamp_ >= current_time_);
+    // assert(imu.timestamp_ >= current_time_);
+    if (imu.timestamp_ < current_time_) {
+        return false;
+    }
 
     double dt = imu.timestamp_ - current_time_;
     if (dt > (5 * options_.imu_dt_) || dt < 0) {
@@ -44,7 +47,10 @@ bool ESKF::Predict(const IMU& imu) {
 
 
 bool ESKF::ObserveWheelSpeed(const Odom& odom) {
-    assert(odom.timestamp_ >= current_time_);
+    // assert(odom.timestamp_ >= current_time_);
+    if (odom.timestamp_ < current_time_) {
+        return false;
+    }
     // odom 修正以及雅可比
     // 使用三维的轮速观测，H为3x18，大部分为零
     Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
@@ -73,7 +79,10 @@ bool ESKF::ObserveWheelSpeed(const Odom& odom) {
 
 bool ESKF::ObserveGps(const GNSS& gnss) {
     /// GNSS 观测的修正
-    assert(gnss.unix_time_ >= current_time_);
+    // assert(gnss.unix_time_ >= current_time_);
+    if (gnss.unix_time_ < current_time_) {
+        return false;
+    }
 
     if (first_gnss_) {
         // R_ = gnss.utm_pose_.so3();
