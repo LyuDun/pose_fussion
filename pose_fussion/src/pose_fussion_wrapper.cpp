@@ -34,25 +34,25 @@ extern void PoseFussion_MagProcess(void *obj, double timestamp, double mx, doubl
 }
 extern void PoseFussion_GetPose(void *obj, double *x, double *y, double *z) {
     static_cast<pose_fusion::PoseFussion *>(obj)->GetPose(global_x, global_y, global_z);
-    x = &global_x;
-    y = &global_y;
-    z = &global_z;
+    *x = global_x;
+    *y = global_y;
+    *z = global_z;
 }
 extern void PoseFussion_GetRotation(void *obj, double *roll, double *pitch, double *yaw) {
     static_cast<pose_fusion::PoseFussion *>(obj)->GetRotation(global_roll, global_pitch, global_yaw);
-    roll = &global_roll;
-    pitch = &global_pitch;
-    yaw = &global_yaw;
+    *roll = global_roll;
+    *pitch = global_pitch;
+    *yaw = global_yaw;
 }
 extern void PoseFussion_GetPoseRotation(void *obj, double *x, double *y, double *z, double *roll, double *pitch, double *yaw) {
     static_cast<pose_fusion::PoseFussion *>(obj)->GetPose(global_x, global_y, global_z);
     static_cast<pose_fusion::PoseFussion *>(obj)->GetRotation(global_roll, global_pitch, global_yaw);
-    x = &global_x;
-    y = &global_y;
-    z = &global_z;
-    roll = &global_roll;
-    pitch = &global_pitch;
-    yaw = &global_yaw;
+    *x = global_x;
+    *y = global_y;
+    *z = global_z;
+    *roll = global_roll;
+    *pitch = global_pitch;
+    *yaw = global_yaw;
 }
 
 #ifdef __cplusplus

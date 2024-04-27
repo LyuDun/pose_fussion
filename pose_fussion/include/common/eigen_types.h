@@ -2,7 +2,7 @@
 #define COMMON_EIGEN_TYPES_H
 
 #define EIGEN_DONT_VECTORIZE
-#define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+// #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
 
 // 引入Eigen头文件与常用类型
 #include <Eigen/Core>
