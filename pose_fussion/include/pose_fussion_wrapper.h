@@ -8,7 +8,7 @@ extern "C" {
 extern void *PoseFussion_Create();
 extern void PoseFussio_Destory(void *obj);
 extern bool PoseFussion_IsInit(void *obj);
-extern bool PoseFussion_TryInit(void *obj, double timestamp, double gx, double gy, double gz, double ax, double ay, double az, double mx, double my, double mz);
+extern void PoseFussion_TryInit(void *obj, double timestamp, double gx, double gy, double gz, double ax, double ay, double az, double mx, double my, double mz);
 extern void PoseFussion_IMUProcess(void *obj, double timestamp, double gx, double gy, double gz, double ax, double ay, double az);
 extern void PoseFussion_GNSSProcess(void *obj, double timestamp, int type, double lat, double lon, double alt);
 extern void PoseFussion_OdomProcess(void *obj, double timestamp, double left_pulse, double right_pulse);
