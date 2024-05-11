@@ -690,7 +690,7 @@ namespace Eigen {
   #ifdef EIGEN_MAX_STATIC_ALIGN_BYTES
     #undef EIGEN_MAX_STATIC_ALIGN_BYTES
   #endif
-  // #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+  #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
 #endif
 
 #ifndef EIGEN_MAX_STATIC_ALIGN_BYTES
@@ -727,7 +727,7 @@ namespace Eigen {
   #if EIGEN_ARCH_WANTS_STACK_ALIGNMENT
     #define EIGEN_MAX_STATIC_ALIGN_BYTES EIGEN_IDEAL_MAX_ALIGN_BYTES
   #else
-    // #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+    #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
   #endif
 
 #endif
