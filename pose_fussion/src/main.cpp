@@ -1,75 +1,91 @@
 #include <iostream>
-#include "pose_fussion.hpp"
-
+#include <fstream>
+// #include "pose_fussion.hpp"
+#include <sstream>
+#include <chrono>
+#include "pose_fussion_wrapper.h"
+#include "common/math_utils.h"
 int main(int argc, char** argv) {
     std::cout << "\r\n pose_fussion start \r\n" << std::endl;
 
-    // pose_fusion::PoseFussion pose_fusion_act;
+    void* pose_fussion_ptr = PoseFussion_Create();
 
-    // std::ifstream fin("../../data/4.txt");
-    // std::ofstream fout("../../data/4out.txt");
+    std::ifstream fin("../../data/5.txt");
+    std::ofstream fout("../../data/5out.txt");
 
-    // if (!fin) {
-    //     std::cout << "未能找到文件" << std::endl;
-    //     return -1;
-    // }
-
-
-    // double time, gx, gy, gz, ax, ay, az, mx, my, mz, wl, wr, lat, lon, alt = 0.0;
+    if (!fin) {
+        std::cout << "未能找到文件" << std::endl;
+        return -1;
+    }
 
 
-    // while (!fin.eof()) {
-    //     std::string line;
-    //     std::getline(fin, line);
-    //     if (line.empty()) {
-    //         continue;
-    //     }
+    int gnss_type;
+    double time, gx, gy, gz, ax, ay, az, mx, my, mz, wl, wr, lat, lon, alt = 0.0;
 
-    //     if (line[0] == '#') {
-    //         // 以#开头的是注释
-    //         continue;
-    //     }
 
-    //     // load data from line
-    //     std::stringstream ss;
-    //     ss << line;
-    //     std::string data_type;
-    //     ss >> data_type;
+    while (!fin.eof()) {
+        std::string line;
+        std::getline(fin, line);
+        if (line.empty()) {
+            continue;
+        }
 
-    //     if (pose_fusion_act.IsIMUInit()) {
-    //         if (data_type == "IMU") {
-    //             ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
-    //             pose_fusion_act.IMUProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)));
-    //         } else if (data_type == "ODOM") {
-    //             ss >> time >> wl >> wr;
-    //             pose_fusion_act.OdomProcess(pose_fusion::Odom(time, wl, wr));
-    //         } else if (data_type == "GNSS") {
-    //             ss >> time >> lat >> lon >> alt;
-    //             pose_fusion_act.GNSSProcess(pose_fusion::GNSS(time, 4, Vec3d(lat, lon, alt)));
-    //         } else if (data_type == "MAG") {
-    //             ss >> time >> mx >> my >> mz;
-    //             pose_fusion_act.MagProcess(pose_fusion::Mag(time, Vec3d(mx, my, mz)));
-    //         }
-    //     } else {
-    //         if (data_type == "IMU") {
-    //             ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
-    //         } else if (data_type == "MAG") {
-    //             ss >> mx >> my >> mz;
-    //         }
-    //         pose_fusion_act.InitProcess(pose_fusion::IMU(time, Vec3d(gx, gy, gz), Vec3d(ax, ay, az)), pose_fusion::Mag(time, Vec3d(mx, my, mz)));
-    //     }
+        if (line[0] == '#') {
+            // 以#开头的是注释
+            continue;
+        }
+
+        // load data from line
+        std::stringstream ss;
+        ss << line;
+        std::string data_type;
+        ss >> data_type;
+
+        if (PoseFussion_IsInit(pose_fussion_ptr)) {
+            if (data_type == "IMU") {
+                ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
+                auto beforeTime = std::chrono::steady_clock::now();
+                PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
+                auto afterTime = std::chrono::steady_clock::now();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
+	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
+            } else if (data_type == "ODOM") {
+                ss >> time >> wl >> wr;
+                PoseFussion_OdomProcess(pose_fussion_ptr, time, wl, wr);
+            } else if (data_type == "GNSS") {
+                auto beforeTime = std::chrono::steady_clock::now();
+                ss >> time >> gnss_type >> lat >> lon >> alt;
+                PoseFussion_GNSSProcess(pose_fussion_ptr, time, gnss_type, lat, lon, alt);
+                auto afterTime = std::chrono::steady_clock::now();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
+	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
+            } else if (data_type == "MAG") {
+                auto beforeTime = std::chrono::steady_clock::now();
+                ss >> time >> mx >> my >> mz;
+                PoseFussion_MagProcess(pose_fussion_ptr, time, mx, my, mz);
+                auto afterTime = std::chrono::steady_clock::now();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
+	            // std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
+            }
+        } else {
+            if (data_type == "IMU") {
+                ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
+            } else if (data_type == "MAG") {
+                ss >> mx >> my >> mz;
+            }
+            PoseFussion_TryInit(pose_fussion_ptr, time, gx, gy, gz, ax, ay, az, mx, my, mz);
+        }
         
-    //     double x, y, z, roll, pitch, yaw = 0.0;
-    //     pose_fusion_act.GetPose(x, y, z);
-    //     pose_fusion_act.GetRotation(roll, pitch, yaw);
-    //     fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
+        double x, y, z, roll, pitch, yaw = 0.0;
+        PoseFussion_GetPoseRotation(pose_fussion_ptr, &x, &y, &z, &roll, &pitch, &yaw);
+        fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
 
-    //     // std::cout << roll << " " << pitch << " " << yaw << std::endl;
-    //     // std::cout << x << " " << y << std::endl;
-    //     printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
-    // }
+        // std::cout << roll << " " << pitch << " " << yaw << std::endl;
+        // std::cout << x << " " << y << std::endl;
+        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+    }
 
-    // if (fout.is_open()) fout.close();
+    if (fout.is_open()) fout.close();
     std::cout << "\r\n pose_fussion stop \r\n" << std::endl;
 
     return 0;

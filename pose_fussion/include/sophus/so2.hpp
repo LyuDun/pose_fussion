@@ -4,8 +4,9 @@
 #ifndef SOPHUS_SO2_HPP
 #define SOPHUS_SO2_HPP
 
-#define EIGEN_DONT_VECTORIZE
-// #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+// #define EIGEN_DONT_VECTORIZE
+#define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+#define EIGEN_NO_MALLOC 1
 
 #include <complex>
 #include <type_traits>

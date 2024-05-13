@@ -3,6 +3,7 @@
 
 // #define EIGEN_DONT_VECTORIZE
 #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+#define EIGEN_NO_MALLOC 1
 
 // 引入Eigen头文件与常用类型
 #include <Eigen/Core>
@@ -63,9 +64,11 @@ const Vec3f Zero3f(0, 0, 0);
 using SE2 = Sophus::SE2<double, Eigen::DontAlign>;
 using SE2f = Sophus::SE2<float, Eigen::DontAlign>;
 using SO2 = Sophus::SO2<double, Eigen::DontAlign>;
+using SO2f = Sophus::SO2<float, Eigen::DontAlign>;
 using SE3 = Sophus::SE3<double, Eigen::DontAlign>;
 using SE3f = Sophus::SE3<float, Eigen::DontAlign>;
 using SO3 = Sophus::SO3<double, Eigen::DontAlign>;
+using SO3f = Sophus::SO3<float, Eigen::DontAlign>;
 
 // using Vec2i = Eigen::Vector2i;
 // using Vec3i = Eigen::Vector3i;

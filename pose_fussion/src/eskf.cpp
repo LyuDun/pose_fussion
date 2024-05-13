@@ -83,6 +83,11 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     if (gnss.unix_time_ < current_time_) {
         return false;
     }
+    if (gnss.status_ != GpsStatusType::GNSS_FLOAT_SOLUTION && gnss.status_ != GpsStatusType::GNSS_FIXED_SOLUTION) {
+        // 非固定解、浮点解
+        std::cout << "discard gnss type:" << static_cast<int>(gnss.status_) << std::endl;
+        return false;
+    }
 
     if (first_gnss_) {
         // R_ = gnss.utm_pose_.so3();

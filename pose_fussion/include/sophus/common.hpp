@@ -6,6 +6,7 @@
 
 // #define EIGEN_DONT_VECTORIZE
 #define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+#define EIGEN_NO_MALLOC 1
 
 #include <cmath>
 #include <cstdio>
