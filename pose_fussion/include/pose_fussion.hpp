@@ -34,7 +34,7 @@ private:
     bool gnss_inited    = false;
     bool first_gnss_set = false;
     Vec3f origin        = Vec3f::Zero();
-    Vec2f antenna_pos   = Vec2f::Zero();  // 安装位置
+    Vec2f antenna_pos   = Vec2f(-0.05, -0.02);  // 安装位置
     float antenna_angle= 0.0;
 
     // 融合状态

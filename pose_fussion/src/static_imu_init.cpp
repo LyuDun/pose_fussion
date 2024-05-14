@@ -111,14 +111,14 @@ bool StaticIMUInit::TryInit() {
                                 [this](const IMU& imu) { return imu.acce_ + gravity_; });
 
     // 检查IMU噪声
-    // if (cov_gyro_.norm() > options_.max_static_gyro_var) {
-    //     std::cout << "陀螺仪测量噪声太大" << cov_gyro_.norm() << " > " << options_.max_static_gyro_var << std::endl;
-    //     return false;
-    // }
-    // if (cov_acce_.norm() > options_.max_static_acce_var) {
-    //     std::cout << "加计测量噪声太大" << cov_acce_.norm() << " > " << options_.max_static_acce_var << std::endl;
-    //     return false;
-    // }
+    if (cov_gyro_.norm() > options_.max_static_gyro_var) {
+        std::cout << "陀螺仪测量噪声太大" << cov_gyro_.norm() << " > " << options_.max_static_gyro_var << std::endl;
+        return false;
+    }
+    if (cov_acce_.norm() > options_.max_static_acce_var) {
+        std::cout << "加计测量噪声太大" << cov_acce_.norm() << " > " << options_.max_static_acce_var << std::endl;
+        return false;
+    }
 
     // Step 1: 计算初始航向角
     Vec3f normalized_mag = mean_mag.normalized();
