@@ -39,6 +39,11 @@ private:
 
     // 融合状态
     NavStatef state_;
+
+    // 低通滤波器
+    math::LowPassFilter<Vec3f> low_pass_filter_;
+    // 滑动均值滤波器
+    math::MovingAverageFilter<Vec3f> moving_average_filter_;
 };
 
 }  // namespace pose_fusion

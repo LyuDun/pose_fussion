@@ -2,7 +2,8 @@
 
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
-    //
+    low_pass_filter_.alpha = 0.4;
+    moving_average_filter_.window_size = 10;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -17,9 +18,12 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
-
+    // Vec3f filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
+    Vec3f filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
+    IMU filtered_imu = imu;
+    filtered_imu.acce_ = filtered_imu_acc;
     /// GNSS 也接收到之后，再开始进行预测
-    eskf.Predict(imu);
+    eskf.Predict(filtered_imu);
 
     /// predict就会更新ESKF，所以此时就可以发送数据
     state_ = eskf.GetNominalState();
@@ -68,8 +72,12 @@ void PoseFussion::MagProcess(const Mag& magnet) {
     eskf.ObserveMag(magnet);
 }
 void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
+    // Vec3f filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
+    Vec3f filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
+    IMU filtered_imu = imu;
+    filtered_imu.acce_ = filtered_imu_acc;
     if (!imu_init.InitSuccess()) {
-        imu_init.AddIMUMag(imu, magnet);
+        imu_init.AddIMUMag(filtered_imu, magnet);
     } else {
         // 读取初始零偏，设置ESKF
         ESKF_Options options;
