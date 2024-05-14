@@ -32,7 +32,7 @@ bool ConvertGps2UTMOnlyTrans(GNSS& gnss_reading);
  * @param utm_coor
  * @return
  */
-bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor);
+bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor);
 
 /**
  * UTM转经纬度
@@ -40,7 +40,7 @@ bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor);
  * @param latlon
  * @return
  */
-bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2f& latlon);
+bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2d& latlon);
 
 }  // namespace pose_fusion
 

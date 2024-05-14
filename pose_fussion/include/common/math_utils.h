@@ -8,6 +8,7 @@
 // #include <map>
 // #include <numeric>
 // #include <opencv2/core.hpp>
+#include <deque>
 #include "eigen_types.h"
 
 /// 常用的数学函数
@@ -129,6 +130,35 @@ void ComputeMedian(const C& data, D& median, Getter&& getter) {
     std::nth_element(d.begin(), d.begin() + n, d.end());
     median = d[n];
 }
+
+template <typename T>
+struct MovingAverageFilter {
+    int window_size;        // 滑动窗口大小
+    std::deque<T> window;  // 滑动窗口
+
+    T filter(const T& new_value) {
+        window.push_back(new_value);
+        if (window.size() > window_size) window.pop_front();
+
+        T sum = T::Zero();
+        for (int i = 0; i < window_size; ++i) {
+            sum += window[i];
+        }
+        return sum / window_size;
+    }
+};
+
+template <typename T>
+struct LowPassFilter {
+    double alpha;  // 滤波器系数
+    T old_value;   // 上一次滤波后的数值
+
+    T filter(const T& new_value) {
+        T filteredValue = alpha * new_value + (1 - alpha) * old_value;
+        old_value       = filteredValue;
+        return filteredValue;
+    }
+};
 
 // template <typename S>
 // bool FitPlane(std::vector<Eigen::Matrix<S, 3, 1>>& data, Eigen::Matrix<S, 4, 1>& plane_coeffs, float eps = 1e-2) {

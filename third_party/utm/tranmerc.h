@@ -110,8 +110,8 @@
 // extern "C" {
 //  #endif
 
-long Set_Transverse_Mercator_Parameters(float a, float f, float Origin_Latitude, float Central_Meridian,
-                                        float False_Easting, float False_Northing, float Scale_Factor);
+long Set_Transverse_Mercator_Parameters(double a, double f, double Origin_Latitude, double Central_Meridian,
+                                        double False_Easting, double False_Northing, double Scale_Factor);
 /*
  * The function Set_Tranverse_Mercator_Parameters receives the ellipsoid
  * parameters and Tranverse Mercator projection parameters as inputs, and
@@ -130,8 +130,8 @@ long Set_Transverse_Mercator_Parameters(float a, float f, float Origin_Latitude,
  *    Scale_Factor      : Projection scale factor                    (input)
  */
 
-void Get_Transverse_Mercator_Parameters(float *a, float *f, float *Origin_Latitude, float *Central_Meridian,
-                                        float *False_Easting, float *False_Northing, float *Scale_Factor);
+void Get_Transverse_Mercator_Parameters(double *a, double *f, double *Origin_Latitude, double *Central_Meridian,
+                                        double *False_Easting, double *False_Northing, double *Scale_Factor);
 /*
  * The function Get_Transverse_Mercator_Parameters returns the current
  * ellipsoid and Transverse Mercator projection parameters.
@@ -147,7 +147,7 @@ void Get_Transverse_Mercator_Parameters(float *a, float *f, float *Origin_Latitu
  *    Scale_Factor      : Projection scale factor                    (output)
  */
 
-long Convert_Geodetic_To_Transverse_Mercator(float Latitude, float Longitude, float *Easting, float *Northing);
+long Convert_Geodetic_To_Transverse_Mercator(double Latitude, double Longitude, double *Easting, double *Northing);
 
 /*
  * The function Convert_Geodetic_To_Transverse_Mercator converts geodetic
@@ -163,7 +163,7 @@ long Convert_Geodetic_To_Transverse_Mercator(float Latitude, float Longitude, fl
  *    Northing      : Northing/Y in meters                        (output)
  */
 
-long Convert_Transverse_Mercator_To_Geodetic(float Easting, float Northing, float *Latitude, float *Longitude);
+long Convert_Transverse_Mercator_To_Geodetic(double Easting, double Northing, double *Latitude, double *Longitude);
 
 /*
  * The function Convert_Transverse_Mercator_To_Geodetic converts Transverse

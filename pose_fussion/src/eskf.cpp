@@ -192,7 +192,7 @@ void ESKF::BuildNoise(const ESKF_Options& options) {
     odom_noise_.diagonal() << o2, o2, o2;
 
     // 设置磁力计噪声
-    float m2 = 0.2 * 0.2;
+    float m2 = options_.mag_noise_ * options_.mag_noise_;
     mag_noise_.diagonal() << m2, m2, m2;
 
     // 设置GNSS状态

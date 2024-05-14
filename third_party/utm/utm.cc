@@ -97,8 +97,8 @@
  *                              GLOBAL DECLARATIONS
  */
 
-static float UTM_a = 6378137.0;         /* Semi-major axis of ellipsoid in meters  */
-static float UTM_f = 1 / 298.257223563; /* Flattening of ellipsoid                 */
+static double UTM_a = 6378137.0;         /* Semi-major axis of ellipsoid in meters  */
+static double UTM_f = 1 / 298.257223563; /* Flattening of ellipsoid                 */
 static long UTM_Override = 0;            /* Zone override flag                      */
 
 /***************************************************************************/
@@ -107,7 +107,7 @@ static long UTM_Override = 0;            /* Zone override flag                  
  *
  */
 
-long Set_UTM_Parameters(float a, float f, long override) {
+long Set_UTM_Parameters(double a, double f, long override) {
     /*
      * The function Set_UTM_Parameters receives the ellipsoid parameters and
      * UTM zone override parameter as inputs, and sets the corresponding state
@@ -119,7 +119,7 @@ long Set_UTM_Parameters(float a, float f, long override) {
      *    override          : UTM override zone, zero indicates no override (input)
      */
 
-    float inv_f = 1 / f;
+    double inv_f = 1 / f;
     long Error_Code = UTM_NO_ERROR;
 
     if (a <= 0.0) { /* Semi-major axis must be greater than zero */
@@ -139,7 +139,7 @@ long Set_UTM_Parameters(float a, float f, long override) {
     return (Error_Code);
 } /* END OF Set_UTM_Parameters */
 
-void Get_UTM_Parameters(float *a, float *f, long *override) {
+void Get_UTM_Parameters(double *a, double *f, long *override) {
     /*
      * The function Get_UTM_Parameters returns the current ellipsoid
      * parameters and UTM zone override parameter.
@@ -154,8 +154,8 @@ void Get_UTM_Parameters(float *a, float *f, long *override) {
     *override = UTM_Override;
 } /* END OF Get_UTM_Parameters */
 
-long Convert_Geodetic_To_UTM(float Latitude, float Longitude, long *Zone, char *Hemisphere, float *Easting,
-                             float *Northing) {
+long Convert_Geodetic_To_UTM(double Latitude, double Longitude, long *Zone, char *Hemisphere, double *Easting,
+                             double *Northing) {
     /*
      * The function Convert_Geodetic_To_UTM converts geodetic (latitude and
      * longitude) coordinates to UTM projection (zone, hemisphere, easting and
@@ -175,11 +175,11 @@ long Convert_Geodetic_To_UTM(float Latitude, float Longitude, long *Zone, char *
     long Long_Degrees;
     long temp_zone;
     long Error_Code = UTM_NO_ERROR;
-    float Origin_Latitude = 0;
-    float Central_Meridian = 0;
-    float False_Easting = 500000;
-    float False_Northing = 0;
-    float Scale = 0.9996;
+    double Origin_Latitude = 0;
+    double Central_Meridian = 0;
+    double False_Easting = 500000;
+    double False_Northing = 0;
+    double Scale = 0.9996;
 
     if ((Latitude < MIN_LAT) || (Latitude > MAX_LAT)) { /* Latitude out of range */
         Error_Code |= UTM_LAT_ERROR;
@@ -240,8 +240,8 @@ long Convert_Geodetic_To_UTM(float Latitude, float Longitude, long *Zone, char *
     return (Error_Code);
 } /* END OF Convert_Geodetic_To_UTM */
 
-long Convert_UTM_To_Geodetic(long Zone, char Hemisphere, float Easting, float Northing, float *Latitude,
-                             float *Longitude) {
+long Convert_UTM_To_Geodetic(long Zone, char Hemisphere, double Easting, double Northing, double *Latitude,
+                             double *Longitude) {
     /*
      * The function Convert_UTM_To_Geodetic converts UTM projection (zone,
      * hemisphere, easting and northing) coordinates to geodetic(latitude
@@ -258,11 +258,11 @@ long Convert_UTM_To_Geodetic(long Zone, char Hemisphere, float Easting, float No
      */
     long Error_Code = UTM_NO_ERROR;
     long tm_error_code = UTM_NO_ERROR;
-    float Origin_Latitude = 0;
-    float Central_Meridian = 0;
-    float False_Easting = 500000;
-    float False_Northing = 0;
-    float Scale = 0.9996;
+    double Origin_Latitude = 0;
+    double Central_Meridian = 0;
+    double False_Easting = 500000;
+    double False_Northing = 0;
+    double Scale = 0.9996;
 
     if ((Zone < 1) || (Zone > 60)) Error_Code |= UTM_ZONE_ERROR;
     if ((Hemisphere != 'S') && (Hemisphere != 'N')) Error_Code |= UTM_HEMISPHERE_ERROR;

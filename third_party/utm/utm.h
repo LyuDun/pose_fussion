@@ -98,7 +98,7 @@
 // extern "C" {
 //  #endif
 
-long Set_UTM_Parameters(float a, float f, long override);
+long Set_UTM_Parameters(double a, double f, long override);
 /*
  * The function Set_UTM_Parameters receives the ellipsoid parameters and
  * UTM zone override parameter as inputs, and sets the corresponding state
@@ -110,7 +110,7 @@ long Set_UTM_Parameters(float a, float f, long override);
  *    override          : UTM override zone, zero indicates no override (input)
  */
 
-void Get_UTM_Parameters(float *a, float *f, long *override);
+void Get_UTM_Parameters(double *a, double *f, long *override);
 /*
  * The function Get_UTM_Parameters returns the current ellipsoid
  * parameters and UTM zone override parameter.
@@ -120,8 +120,8 @@ void Get_UTM_Parameters(float *a, float *f, long *override);
  *    override          : UTM override zone, zero indicates no override (output)
  */
 
-long Convert_Geodetic_To_UTM(float Latitude, float Longitude, long *Zone, char *Hemisphere, float *Easting,
-                             float *Northing);
+long Convert_Geodetic_To_UTM(double Latitude, double Longitude, long *Zone, char *Hemisphere, double *Easting,
+                             double *Northing);
 /*
  * The function Convert_Geodetic_To_UTM converts geodetic (latitude and
  * longitude) coordinates to UTM projection (zone, hemisphere, easting and
@@ -137,8 +137,8 @@ long Convert_Geodetic_To_UTM(float Latitude, float Longitude, long *Zone, char *
  *    Northing          : Northing (Y) in meters              (output)
  */
 
-long Convert_UTM_To_Geodetic(long Zone, char Hemisphere, float Easting, float Northing, float *Latitude,
-                             float *Longitude);
+long Convert_UTM_To_Geodetic(long Zone, char Hemisphere, double Easting, double Northing, double *Latitude,
+                             double *Longitude);
 /*
  * The function Convert_UTM_To_Geodetic converts UTM projection (zone,
  * hemisphere, easting and northing) coordinates to geodetic(latitude

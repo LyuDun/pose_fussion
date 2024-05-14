@@ -36,7 +36,7 @@ extern void PoseFussion_IMUProcess(void *obj, float timestamp, float gx, float g
     global_imu.acce_      = {ax, ay, az};
     static_cast<pose_fusion::PoseFussion*>(obj)->IMUProcess(global_imu);
 }
-extern void PoseFussion_GNSSProcess(void *obj, float timestamp, int type, float lat, float lon, float alt) {
+extern void PoseFussion_GNSSProcess(void *obj, float timestamp, int type, double lat, double lon, double alt) {
     global_gnss.unix_time_   = timestamp;
     global_gnss.status_      = pose_fusion::GpsStatusType(type);
     global_gnss.lat_lon_alt_ = {lat, lon, alt};

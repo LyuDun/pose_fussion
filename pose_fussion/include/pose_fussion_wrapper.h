@@ -10,7 +10,7 @@ extern void PoseFussio_Destory(void *obj);
 extern bool PoseFussion_IsInit(void *obj);
 extern void PoseFussion_TryInit(void *obj, float timestamp, float gx, float gy, float gz, float ax, float ay, float az, float mx, float my, float mz);
 extern void PoseFussion_IMUProcess(void *obj, float timestamp, float gx, float gy, float gz, float ax, float ay, float az);
-extern void PoseFussion_GNSSProcess(void *obj, float timestamp, int type, float lat, float lon, float alt);
+extern void PoseFussion_GNSSProcess(void *obj, float timestamp, int type, double lat, double lon, double alt);
 extern void PoseFussion_OdomProcess(void *obj, float timestamp, float left_pulse, float right_pulse);
 extern void PoseFussion_MagProcess(void *obj, float timestamp, float mx, float my, float mz);
 

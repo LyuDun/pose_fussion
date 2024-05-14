@@ -2,7 +2,7 @@
 
 namespace pose_fusion {
 
-bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor) {
+bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor) {
     long zone = 0;
     char char_north = 0;
     long ret = Convert_Geodetic_To_UTM(latlon[0] * math::kDEG2RAD, latlon[1] * math::kDEG2RAD, &zone, &char_north,
@@ -13,7 +13,7 @@ bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor) {
     return ret == 0;
 }
 
-bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2f& latlon) {
+bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2d& latlon) {
     bool ret = Convert_UTM_To_Geodetic((long)utm_coor.zone_, utm_coor.north_ ? 'N' : 'S', utm_coor.xy_[0],
                                        utm_coor.xy_[1], &latlon[0], &latlon[1]);
     latlon *= math::kRAD2DEG;
