@@ -20,8 +20,8 @@ class PoseFussion {
     bool IsIMUInit() {
         return imu_inited;
     }
-    void GetPose(double &x, double &y, double &z);
-    void GetRotation(double &roll, double &pitch, double &yaw);
+    void GetPose(float &x, float &y, float &z);
+    void GetRotation(float &roll, float &pitch, float &yaw);
 
 private:
     // 初始化器
@@ -29,16 +29,16 @@ private:
     pose_fusion::ESKF eskf;
     bool use_odom_      = false;
     bool use_gnss_      = true;
-    bool use_mag_       = false;
+    bool use_mag_       = true;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
-    Vec3d origin        = Vec3d::Zero();
-    Vec2d antenna_pos   = Vec2d::Zero();  // 安装位置
-    double antenna_angle= 0.0;
+    Vec3f origin        = Vec3f::Zero();
+    Vec2f antenna_pos   = Vec2f::Zero();  // 安装位置
+    float antenna_angle= 0.0;
 
     // 融合状态
-    NavStated state_;
+    NavStatef state_;
 };
 
 }  // namespace pose_fusion

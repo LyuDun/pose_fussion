@@ -81,10 +81,10 @@ void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
         return;
     }
 }
-void PoseFussion::GetPose(double &x, double &y, double &z) {
+void PoseFussion::GetPose(float &x, float &y, float &z) {
     state_.GetPose(x, y, z);
 }
-void PoseFussion::GetRotation(double &roll, double &pitch, double &yaw) {
+void PoseFussion::GetRotation(float &roll, float &pitch, float &yaw) {
     state_.GetRollPitchYaw(roll, pitch, yaw);
 }
 }  // namespace pose_fusion

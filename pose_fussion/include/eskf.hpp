@@ -23,16 +23,10 @@ namespace pose_fusion {
 class ESKF {
    public:
     /// 类型定义
-    using SO3 = Sophus::SO3<double>;                     // 旋转变量类型
-    using VecT = Eigen::Matrix<double, 3, 1>;            // 向量类型
-    using Vec18T = Eigen::Matrix<double, 18, 1>;         // 18维向量类型
-    using Mat3T = Eigen::Matrix<double, 3, 3>;           // 3x3矩阵类型
-    using MotionNoiseT = Eigen::Matrix<double, 18, 18>;  // 运动噪声类型
-    using OdomNoiseT = Eigen::Matrix<double, 3, 3>;      // 里程计噪声类型
-    using GnssNoiseT = Eigen::Matrix<double, 6, 6>;      // GNSS噪声类型
-    using MagNoiseT = Eigen::Matrix<double, 3, 3>;      // 磁力计噪声类型
-    using Mat18T = Eigen::Matrix<double, 18, 18>;        // 18维方差类型
-    using NavStateT = NavState<double>;                  // 整体名义状态变量类型
+    using MotionNoiseT = Mat18f;  // 运动噪声类型
+    using OdomNoiseT = Mat3f;      // 里程计噪声类型
+    using GnssNoiseT = Mat6f;      // GNSS噪声类型
+    using MagNoiseT = Mat3f;      // 磁力计噪声类型
 
     /**
      * 初始零偏取零
@@ -47,7 +41,7 @@ class ESKF {
      * @param init_ba 初始零偏 磁力
      * @param gravity 重力
      */
-    void SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity = VecT(0, 0, -9.8), const double& origin_mag_yaw = 0.0);
+    void SetInitialConditions(ESKF_Options options, const Vec3f& init_bg, const Vec3f& init_ba, const Vec3f& gravity = Vec3f(0, 0, -9.8), const float& origin_mag_yaw = 0.0);
 
     /// 使用IMU递推
     bool Predict(const IMU& imu);
@@ -68,17 +62,17 @@ class ESKF {
      * @param ang_noise   角度噪声
      * @return
      */
-    bool ObserveSE3(const SE3& pose, double trans_noise = 0.1, double ang_noise = 1.0 * math::kDEG2RAD, bool update_R = false);
+    bool ObserveSE3(const SE3f& pose, float trans_noise = 0.1, float ang_noise = 1.0 * math::kDEG2RAD, bool update_R = false);
 
     /// accessors
     /// 获取全量状态
-    NavStateT GetNominalState() const { return NavStateT(current_time_, R_, p_, v_, bg_, ba_); }
+    NavStatef GetNominalState() const { return NavStatef(current_time_, R_, p_, v_, bg_, ba_); }
 
     /// 获取SE3 状态
-    SE3 GetNominalSE3() const { return SE3(R_, p_); }
+    SE3f GetNominalSE3() const { return SE3f(R_, p_); }
 
     /// 设置状态X
-    void SetX(const NavStated& x, const Vec3d& grav) {
+    void SetX(const NavStatef& x, const Vec3f& grav) {
         current_time_ = x.timestamp_;
         R_ = x.R_;
         p_ = x.p_;
@@ -89,10 +83,10 @@ class ESKF {
     }
 
     /// 设置协方差
-    void SetCov(const Mat18T& cov) { cov_ = cov; }
+    void SetCov(const Mat18f& cov) { cov_ = cov; }
 
     /// 获取重力
-    Vec3d GetGravity() const { return g_; }
+    Vec3f GetGravity() const { return g_; }
 
    private:
     void BuildNoise(const ESKF_Options& options);
@@ -105,24 +99,24 @@ class ESKF {
 
    private:
     /// 成员变量
-    double current_time_ = 0.0;  // 当前时间
+    float current_time_ = 0.0;  // 当前时间
 
     /// 名义状态
-    VecT p_ = VecT::Zero();
-    VecT v_ = VecT::Zero();
-    SO3 R_;
+    Vec3f p_ = Vec3f::Zero();
+    Vec3f v_ = Vec3f::Zero();
+    SO3f R_;
 
     // 初始值
-    VecT bg_ = VecT::Zero();
-    VecT ba_ = VecT::Zero();
-    VecT g_{0, 0, -9.8};
-    double origin_mag_yaw_ = 0.0;
+    Vec3f bg_ = Vec3f::Zero();
+    Vec3f ba_ = Vec3f::Zero();
+    Vec3f g_{0, 0, -9.8};
+    float origin_mag_yaw_ = 0.0;
 
     /// 误差状态
-    Vec18T dx_ = Vec18T::Zero();
+    Vec18f dx_ = Vec18f::Zero();
 
     /// 协方差阵
-    Mat18T cov_ = Mat18T::Identity();
+    Mat18f cov_ = Mat18f::Identity();
 
     /// 噪声阵
     MotionNoiseT Q_ = MotionNoiseT::Zero();

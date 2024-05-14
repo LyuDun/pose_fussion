@@ -105,14 +105,14 @@
 #define MAX_SCALE_FACTOR 3.0
 
 #define SPHTMD(Latitude)                                                                                         \
-    ((double)(TranMerc_ap * Latitude - TranMerc_bp * sin(2.e0 * Latitude) + TranMerc_cp * sin(4.e0 * Latitude) - \
+    ((float)(TranMerc_ap * Latitude - TranMerc_bp * sin(2.e0 * Latitude) + TranMerc_cp * sin(4.e0 * Latitude) - \
               TranMerc_dp * sin(6.e0 * Latitude) + TranMerc_ep * sin(8.e0 * Latitude)))
 
-#define SPHSN(Latitude) ((double)(TranMerc_a / sqrt(1.e0 - TranMerc_es * pow(sin(Latitude), 2))))
+#define SPHSN(Latitude) ((float)(TranMerc_a / sqrt(1.e0 - TranMerc_es * pow(sin(Latitude), 2))))
 
-#define SPHSR(Latitude) ((double)(TranMerc_a * (1.e0 - TranMerc_es) / pow(DENOM(Latitude), 3)))
+#define SPHSR(Latitude) ((float)(TranMerc_a * (1.e0 - TranMerc_es) / pow(DENOM(Latitude), 3)))
 
-#define DENOM(Latitude) ((double)(sqrt(1.e0 - TranMerc_es * pow(sin(Latitude), 2))))
+#define DENOM(Latitude) ((float)(sqrt(1.e0 - TranMerc_es * pow(sin(Latitude), 2))))
 
 /**************************************************************************/
 /*                               GLOBAL DECLARATIONS
@@ -120,28 +120,28 @@
  */
 
 /* Ellipsoid Parameters, default to WGS 84  */
-static double TranMerc_a = 6378137.0;              /* Semi-major axis of ellipsoid in meters */
-static double TranMerc_f = 1 / 298.257223563;      /* Flattening of ellipsoid  */
-static double TranMerc_es = 0.0066943799901413800; /* Eccentricity (0.08181919084262188000) squared */
-static double TranMerc_ebs = 0.0067394967565869;   /* Second Eccentricity squared */
+static float TranMerc_a = 6378137.0;              /* Semi-major axis of ellipsoid in meters */
+static float TranMerc_f = 1 / 298.257223563;      /* Flattening of ellipsoid  */
+static float TranMerc_es = 0.0066943799901413800; /* Eccentricity (0.08181919084262188000) squared */
+static float TranMerc_ebs = 0.0067394967565869;   /* Second Eccentricity squared */
 
 /* Transverse_Mercator projection Parameters */
-static double TranMerc_Origin_Lat = 0.0;     /* Latitude of origin in radians */
-static double TranMerc_Origin_Long = 0.0;    /* Longitude of origin in radians */
-static double TranMerc_False_Northing = 0.0; /* False northing in meters */
-static double TranMerc_False_Easting = 0.0;  /* False easting in meters */
-static double TranMerc_Scale_Factor = 1.0;   /* Scale factor  */
+static float TranMerc_Origin_Lat = 0.0;     /* Latitude of origin in radians */
+static float TranMerc_Origin_Long = 0.0;    /* Longitude of origin in radians */
+static float TranMerc_False_Northing = 0.0; /* False northing in meters */
+static float TranMerc_False_Easting = 0.0;  /* False easting in meters */
+static float TranMerc_Scale_Factor = 1.0;   /* Scale factor  */
 
 /* Isometeric to geodetic latitude parameters, default to WGS 84 */
-static double TranMerc_ap = 6367449.1458008;
-static double TranMerc_bp = 16038.508696861;
-static double TranMerc_cp = 16.832613334334;
-static double TranMerc_dp = 0.021984404273757;
-static double TranMerc_ep = 3.1148371319283e-005;
+static float TranMerc_ap = 6367449.1458008;
+static float TranMerc_bp = 16038.508696861;
+static float TranMerc_cp = 16.832613334334;
+static float TranMerc_dp = 0.021984404273757;
+static float TranMerc_ep = 3.1148371319283e-005;
 
 /* Maximum variance for easting and northing values for WGS 84. */
-static double TranMerc_Delta_Easting = 40000000.0;
-static double TranMerc_Delta_Northing = 40000000.0;
+static float TranMerc_Delta_Easting = 40000000.0;
+static float TranMerc_Delta_Northing = 40000000.0;
 
 /* These state variables are for optimization purposes. The only function
  * that should modify them is Set_Tranverse_Mercator_Parameters.         */
@@ -151,8 +151,8 @@ static double TranMerc_Delta_Northing = 40000000.0;
  *
  */
 
-long Set_Transverse_Mercator_Parameters(double a, double f, double Origin_Latitude, double Central_Meridian,
-                                        double False_Easting, double False_Northing, double Scale_Factor)
+long Set_Transverse_Mercator_Parameters(float a, float f, float Origin_Latitude, float Central_Meridian,
+                                        float False_Easting, float False_Northing, float Scale_Factor)
 
 { /* BEGIN Set_Tranverse_Mercator_Parameters */
     /*
@@ -173,14 +173,14 @@ long Set_Transverse_Mercator_Parameters(double a, double f, double Origin_Latitu
      *    Scale_Factor      : Projection scale factor                    (input)
      */
 
-    double tn; /* True Meridianal distance constant  */
-    double tn2;
-    double tn3;
-    double tn4;
-    double tn5;
-    double dummy_northing;
-    double TranMerc_b; /* Semi-minor axis of ellipsoid, in meters */
-    double inv_f = 1 / f;
+    float tn; /* True Meridianal distance constant  */
+    float tn2;
+    float tn3;
+    float tn4;
+    float tn5;
+    float dummy_northing;
+    float TranMerc_b; /* Semi-minor axis of ellipsoid, in meters */
+    float inv_f = 1 / f;
     long Error_Code = TRANMERC_NO_ERROR;
 
     if (a <= 0.0) { /* Semi-major axis must be greater than zero */
@@ -237,8 +237,8 @@ long Set_Transverse_Mercator_Parameters(double a, double f, double Origin_Latitu
     return (Error_Code);
 } /* END of Set_Transverse_Mercator_Parameters  */
 
-void Get_Transverse_Mercator_Parameters(double *a, double *f, double *Origin_Latitude, double *Central_Meridian,
-                                        double *False_Easting, double *False_Northing, double *Scale_Factor)
+void Get_Transverse_Mercator_Parameters(float *a, float *f, float *Origin_Latitude, float *Central_Meridian,
+                                        float *False_Easting, float *False_Northing, float *Scale_Factor)
 
 { /* BEGIN Get_Tranverse_Mercator_Parameters  */
     /*
@@ -266,7 +266,7 @@ void Get_Transverse_Mercator_Parameters(double *a, double *f, double *Origin_Lat
     return;
 } /* END OF Get_Tranverse_Mercator_Parameters */
 
-long Convert_Geodetic_To_Transverse_Mercator(double Latitude, double Longitude, double *Easting, double *Northing)
+long Convert_Geodetic_To_Transverse_Mercator(float Latitude, float Longitude, float *Easting, float *Northing)
 
 { /* BEGIN Convert_Geodetic_To_Transverse_Mercator */
 
@@ -284,38 +284,38 @@ long Convert_Geodetic_To_Transverse_Mercator(double Latitude, double Longitude, 
      *    Northing      : Northing/Y in meters                        (output)
      */
 
-    double c; /* Cosine of latitude                          */
-    double c2;
-    double c3;
-    double c5;
-    double c7;
-    double dlam; /* Delta longitude - Difference in Longitude       */
-    double eta;  /* constant - TranMerc_ebs *c *c                   */
-    double eta2;
-    double eta3;
-    double eta4;
-    double s;  /* Sine of latitude                        */
-    double sn; /* Radius of curvature in the prime vertical       */
-    double t;  /* Tangent of latitude                             */
-    double tan2;
-    double tan3;
-    double tan4;
-    double tan5;
-    double tan6;
-    double t1;   /* Term in coordinate conversion formula - GP to Y */
-    double t2;   /* Term in coordinate conversion formula - GP to Y */
-    double t3;   /* Term in coordinate conversion formula - GP to Y */
-    double t4;   /* Term in coordinate conversion formula - GP to Y */
-    double t5;   /* Term in coordinate conversion formula - GP to Y */
-    double t6;   /* Term in coordinate conversion formula - GP to Y */
-    double t7;   /* Term in coordinate conversion formula - GP to Y */
-    double t8;   /* Term in coordinate conversion formula - GP to Y */
-    double t9;   /* Term in coordinate conversion formula - GP to Y */
-    double tmd;  /* True Meridional distance                        */
-    double tmdo; /* True Meridional distance for latitude of origin */
+    float c; /* Cosine of latitude                          */
+    float c2;
+    float c3;
+    float c5;
+    float c7;
+    float dlam; /* Delta longitude - Difference in Longitude       */
+    float eta;  /* constant - TranMerc_ebs *c *c                   */
+    float eta2;
+    float eta3;
+    float eta4;
+    float s;  /* Sine of latitude                        */
+    float sn; /* Radius of curvature in the prime vertical       */
+    float t;  /* Tangent of latitude                             */
+    float tan2;
+    float tan3;
+    float tan4;
+    float tan5;
+    float tan6;
+    float t1;   /* Term in coordinate conversion formula - GP to Y */
+    float t2;   /* Term in coordinate conversion formula - GP to Y */
+    float t3;   /* Term in coordinate conversion formula - GP to Y */
+    float t4;   /* Term in coordinate conversion formula - GP to Y */
+    float t5;   /* Term in coordinate conversion formula - GP to Y */
+    float t6;   /* Term in coordinate conversion formula - GP to Y */
+    float t7;   /* Term in coordinate conversion formula - GP to Y */
+    float t8;   /* Term in coordinate conversion formula - GP to Y */
+    float t9;   /* Term in coordinate conversion formula - GP to Y */
+    float tmd;  /* True Meridional distance                        */
+    float tmdo; /* True Meridional distance for latitude of origin */
     long Error_Code = TRANMERC_NO_ERROR;
-    double temp_Origin;
-    double temp_Long;
+    float temp_Origin;
+    float temp_Long;
 
     if ((Latitude < -MAX_LAT) || (Latitude > MAX_LAT)) { /* Latitude out of range */
         Error_Code |= TRANMERC_LAT_ERROR;
@@ -405,8 +405,8 @@ long Convert_Geodetic_To_Transverse_Mercator(double Latitude, double Longitude, 
     return (Error_Code);
 } /* END OF Convert_Geodetic_To_Transverse_Mercator */
 
-long Convert_Transverse_Mercator_To_Geodetic(double Easting, double Northing, double *Latitude,
-                                             double *Longitude) { /* BEGIN Convert_Transverse_Mercator_To_Geodetic */
+long Convert_Transverse_Mercator_To_Geodetic(float Easting, float Northing, float *Latitude,
+                                             float *Longitude) { /* BEGIN Convert_Transverse_Mercator_To_Geodetic */
 
     /*
      * The function Convert_Transverse_Mercator_To_Geodetic converts Transverse
@@ -422,31 +422,31 @@ long Convert_Transverse_Mercator_To_Geodetic(double Easting, double Northing, do
      *    Longitude     : Longitude in radians                        (output)
      */
 
-    double c;    /* Cosine of latitude                          */
-    double de;   /* Delta easting - Difference in Easting (Easting-Fe)    */
-    double dlam; /* Delta longitude - Difference in Longitude       */
-    double eta;  /* constant - TranMerc_ebs *c *c                   */
-    double eta2;
-    double eta3;
-    double eta4;
-    double ftphi; /* Footpoint latitude                              */
+    float c;    /* Cosine of latitude                          */
+    float de;   /* Delta easting - Difference in Easting (Easting-Fe)    */
+    float dlam; /* Delta longitude - Difference in Longitude       */
+    float eta;  /* constant - TranMerc_ebs *c *c                   */
+    float eta2;
+    float eta3;
+    float eta4;
+    float ftphi; /* Footpoint latitude                              */
     int i;        /* Loop iterator                   */
-    double s;     /* Sine of latitude                        */
-    double sn;    /* Radius of curvature in the prime vertical       */
-    double sr;    /* Radius of curvature in the meridian             */
-    double t;     /* Tangent of latitude                             */
-    double tan2;
-    double tan4;
-    double t10;  /* Term in coordinate conversion formula - GP to Y */
-    double t11;  /* Term in coordinate conversion formula - GP to Y */
-    double t12;  /* Term in coordinate conversion formula - GP to Y */
-    double t13;  /* Term in coordinate conversion formula - GP to Y */
-    double t14;  /* Term in coordinate conversion formula - GP to Y */
-    double t15;  /* Term in coordinate conversion formula - GP to Y */
-    double t16;  /* Term in coordinate conversion formula - GP to Y */
-    double t17;  /* Term in coordinate conversion formula - GP to Y */
-    double tmd;  /* True Meridional distance                        */
-    double tmdo; /* True Meridional distance for latitude of origin */
+    float s;     /* Sine of latitude                        */
+    float sn;    /* Radius of curvature in the prime vertical       */
+    float sr;    /* Radius of curvature in the meridian             */
+    float t;     /* Tangent of latitude                             */
+    float tan2;
+    float tan4;
+    float t10;  /* Term in coordinate conversion formula - GP to Y */
+    float t11;  /* Term in coordinate conversion formula - GP to Y */
+    float t12;  /* Term in coordinate conversion formula - GP to Y */
+    float t13;  /* Term in coordinate conversion formula - GP to Y */
+    float t14;  /* Term in coordinate conversion formula - GP to Y */
+    float t15;  /* Term in coordinate conversion formula - GP to Y */
+    float t16;  /* Term in coordinate conversion formula - GP to Y */
+    float t17;  /* Term in coordinate conversion formula - GP to Y */
+    float tmd;  /* True Meridional distance                        */
+    float tmdo; /* True Meridional distance for latitude of origin */
     long Error_Code = TRANMERC_NO_ERROR;
 
     if ((Easting < (TranMerc_False_Easting - TranMerc_Delta_Easting)) ||

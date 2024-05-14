@@ -14,22 +14,19 @@ namespace pose_fusion {
  */
 template <typename T>
 struct NavState {
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-    using SO3 = Sophus::SO3<T>;
-
     NavState() = default;
 
     // from time, R, p, v, bg, ba
-    explicit NavState(double time, const SO3& R = SO3(), const Vec3& t = Vec3::Zero(), const Vec3& v = Vec3::Zero(),
-                      const Vec3& bg = Vec3::Zero(), const Vec3& ba = Vec3::Zero())
+    explicit NavState(float time, const SO3f& R = SO3f(), const Vec3f& t = Vec3f::Zero(), const Vec3f& v = Vec3f::Zero(),
+                      const Vec3f& bg = Vec3f::Zero(), const Vec3f& ba = Vec3f::Zero())
         : timestamp_(time), R_(R), p_(t), v_(v), bg_(bg), ba_(ba) {}
 
     // from pose and vel
-    NavState(double time, const SE3& pose, const Vec3& vel = Vec3::Zero())
+    NavState(float time, const SE3f& pose, const Vec3f& vel = Vec3f::Zero())
         : timestamp_(time), R_(pose.so3()), p_(pose.translation()), v_(vel) {}
 
     /// 转换到Sophus
-    Sophus::SE3<T> GetSE3() const { return SE3(R_, p_); }
+    SE3f GetSE3() const { return SE3f(R_, p_); }
 
     /**
      * @brief 获取坐标
@@ -38,7 +35,7 @@ struct NavState {
      * @param y 
      * @param z 
      */
-    void GetPose(double &x, double &y, double &z) {
+    void GetPose(float &x, float &y, float &z) {
         x = p_(0, 0);
         y = p_(1, 0);
         z = p_(2, 0);
@@ -51,9 +48,9 @@ struct NavState {
      * @param pitch 俯仰角
      * @param yaw 航向
      */
-    void GetRollPitchYaw(double& roll, double& pitch, double& yaw) {
+    void GetRollPitchYaw(float& roll, float& pitch, float& yaw) {
         // ZYX顺序
-        // Vec3d euler_angles = SE3(R_, p_).unit_quaternion().toRotationMatrix().eulerAngles(2, 1, 0);
+        // Vec3d euler_angles = SE3f(R_, p_).unit_quaternion().toRotationMatrix().eulerAngles(2, 1, 0);
         // Vec3d euler_angles = R_.unit_quaternion().toRotationMatrix().eulerAngles(2, 1, 0);
         // roll               = euler_angles(0);
         // pitch              = euler_angles(1);
@@ -70,12 +67,12 @@ struct NavState {
         return os;
     }
 
-    double timestamp_ = 0;    // 时间
-    SO3 R_;                   // 旋转
-    Vec3 p_ = Vec3::Zero();   // 平移
-    Vec3 v_ = Vec3::Zero();   // 速度
-    Vec3 bg_ = Vec3::Zero();  // gyro 零偏
-    Vec3 ba_ = Vec3::Zero();  // acce 零偏
+    float timestamp_ = 0;    // 时间
+    SO3f R_;                   // 旋转
+    Vec3f p_ = Vec3f::Zero();   // 平移
+    Vec3f v_ = Vec3f::Zero();   // 速度
+    Vec3f bg_ = Vec3f::Zero();  // gyro 零偏
+    Vec3f ba_ = Vec3f::Zero();  // acce 零偏
 };
 
 using NavStated = NavState<double>;

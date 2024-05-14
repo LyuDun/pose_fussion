@@ -8,10 +8,10 @@ namespace pose_fusion {
 
 struct Mag {
     Mag() {}
-    Mag(double timestamp, const Vec3d& mag) : timestamp_(timestamp), mag_(mag) {}
+    Mag(float timestamp, const Vec3f& mag) : timestamp_(timestamp), mag_(mag) {}
     
-    double timestamp_ = 0.0;
-    Vec3d mag_;
+    float timestamp_ = 0.0;
+    Vec3f mag_;
 };
 
 }  // namespace pose_fusion

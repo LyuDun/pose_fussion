@@ -45,27 +45,27 @@ int main(int argc, char** argv) {
             if (data_type == "IMU") {
                 ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
                 auto beforeTime = std::chrono::steady_clock::now();
-                PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
+                PoseFussion_IMUProcess(pose_fussion_ptr, (float)time, (float)DEG2RAD(gx), (float)DEG2RAD(gy), (float)DEG2RAD(gz), (float)ax, (float)ay, (float)az);
                 auto afterTime = std::chrono::steady_clock::now();
-                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
+                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+	            std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
             } else if (data_type == "ODOM") {
                 ss >> time >> wl >> wr;
-                PoseFussion_OdomProcess(pose_fussion_ptr, time, wl, wr);
+                PoseFussion_OdomProcess(pose_fussion_ptr, (float)time, (float)wl, (float)wr);
             } else if (data_type == "GNSS") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> gnss_type >> lat >> lon >> alt;
-                PoseFussion_GNSSProcess(pose_fussion_ptr, time, gnss_type, lat, lon, alt);
+                PoseFussion_GNSSProcess(pose_fussion_ptr, (float)time, (float)gnss_type, (float)lat, (float)lon, (float)alt);
                 auto afterTime = std::chrono::steady_clock::now();
-                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
+                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+	            std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
             } else if (data_type == "MAG") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> mx >> my >> mz;
-                PoseFussion_MagProcess(pose_fussion_ptr, time, mx, my, mz);
+                PoseFussion_MagProcess(pose_fussion_ptr, (float)time, (float)mx, (float)my, (float)mz);
                 auto afterTime = std::chrono::steady_clock::now();
-                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
+                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+	            std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
             }
         } else {
             if (data_type == "IMU") {
@@ -73,10 +73,11 @@ int main(int argc, char** argv) {
             } else if (data_type == "MAG") {
                 ss >> mx >> my >> mz;
             }
-            PoseFussion_TryInit(pose_fussion_ptr, time, gx, gy, gz, ax, ay, az, mx, my, mz);
+            // printf("init %f %f %f %f %f %f %f %f %f\n", gx, gy, gz, ax, ay, az, mx, my, mz);
+            PoseFussion_TryInit(pose_fussion_ptr, (float)time, (float)gx, (float)gy, (float)gz, (float)ax, (float)ay, (float)az, (float)mx, (float)my, (float)mz);
         }
         
-        double x, y, z, roll, pitch, yaw = 0.0;
+        float x, y, z, roll, pitch, yaw = 0.0;
         PoseFussion_GetPoseRotation(pose_fussion_ptr, &x, &y, &z, &roll, &pitch, &yaw);
         fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
 

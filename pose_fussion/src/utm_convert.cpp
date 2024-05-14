@@ -2,7 +2,7 @@
 
 namespace pose_fusion {
 
-bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor) {
+bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor) {
     long zone = 0;
     char char_north = 0;
     long ret = Convert_Geodetic_To_UTM(latlon[0] * math::kDEG2RAD, latlon[1] * math::kDEG2RAD, &zone, &char_north,
@@ -13,14 +13,14 @@ bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor) {
     return ret == 0;
 }
 
-bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2d& latlon) {
+bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2f& latlon) {
     bool ret = Convert_UTM_To_Geodetic((long)utm_coor.zone_, utm_coor.north_ ? 'N' : 'S', utm_coor.xy_[0],
                                        utm_coor.xy_[1], &latlon[0], &latlon[1]);
     latlon *= math::kRAD2DEG;
     return ret == 0;
 }
 
-bool ConvertGps2UTM(GNSS& gps_msg, const Vec2d& antenna_pos, const double& antenna_angle, const Vec3d& map_origin) {
+bool ConvertGps2UTM(GNSS& gps_msg, const Vec2f& antenna_pos, const float& antenna_angle, const Vec3f& map_origin) {
     /// 经纬高转换为UTM
     UTMCoordinate utm_rtk;
     if (!LatLon2UTM(gps_msg.lat_lon_alt_.head<2>(), utm_rtk)) {
@@ -29,18 +29,18 @@ bool ConvertGps2UTM(GNSS& gps_msg, const Vec2d& antenna_pos, const double& anten
     utm_rtk.z_ = gps_msg.lat_lon_alt_[2];
 
     /// GPS heading 转成弧度
-    double heading = 0;
+    float heading = 0;
 
     /// TWG 转到 TWB
-    SE3 TBG(SO3::rotZ(antenna_angle * math::kDEG2RAD), Vec3d(antenna_pos[0], antenna_pos[1], 0));
-    SE3 TGB = TBG.inverse();
+    SE3f TBG(SO3f::rotZ(antenna_angle * math::kDEG2RAD), Vec3f(antenna_pos[0], antenna_pos[1], 0));
+    SE3f TGB = TBG.inverse();
 
     /// 若指明地图原点，则减去地图原点
-    double x = utm_rtk.xy_[0] - map_origin[0];
-    double y = utm_rtk.xy_[1] - map_origin[1];
-    double z = utm_rtk.z_ - map_origin[2];
-    SE3 TWG(SO3::rotZ(heading), Vec3d(x, y, z));
-    SE3 TWB = TWG * TGB;
+    float x = utm_rtk.xy_[0] - map_origin[0];
+    float y = utm_rtk.xy_[1] - map_origin[1];
+    float z = utm_rtk.z_ - map_origin[2];
+    SE3f TWG(SO3f::rotZ(heading), Vec3f(x, y, z));
+    SE3f TWB = TWG * TGB;
 
     gps_msg.utm_valid_ = true;
     gps_msg.utm_.xy_[0] = TWB.translation().x();
@@ -49,7 +49,7 @@ bool ConvertGps2UTM(GNSS& gps_msg, const Vec2d& antenna_pos, const double& anten
 
     // 组装为仅有平移的SE3
     // 注意当安装偏移存在时，并不能实际推出车辆位姿
-    gps_msg.utm_pose_ = SE3(SO3(), TWB.translation());
+    gps_msg.utm_pose_ = SE3f(SO3f(), TWB.translation());
 
     return true;
 }
@@ -61,7 +61,7 @@ bool ConvertGps2UTMOnlyTrans(GNSS& gps_msg) {
     gps_msg.utm_valid_ = true;
     gps_msg.utm_.xy_ = utm_rtk.xy_;
     gps_msg.utm_.z_ = gps_msg.lat_lon_alt_[2];
-    gps_msg.utm_pose_ = SE3(SO3(), Vec3d(gps_msg.utm_.xy_[0], gps_msg.utm_.xy_[1], gps_msg.utm_.z_));
+    gps_msg.utm_pose_ = SE3f(SO3f(), Vec3f(gps_msg.utm_.xy_[0], gps_msg.utm_.xy_[1], gps_msg.utm_.z_));
     return true;
 }
 

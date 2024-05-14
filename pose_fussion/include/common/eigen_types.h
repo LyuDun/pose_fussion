@@ -30,6 +30,7 @@ using Vec6f = Eigen::Matrix<float, 6, 1, Eigen::DontAlign>;
 using Vec9d = Eigen::Matrix<double, 9, 1, Eigen::DontAlign>;
 using Vec15d = Eigen::Matrix<double, 15, 1, Eigen::DontAlign>;
 using Vec18d = Eigen::Matrix<double, 18, 1, Eigen::DontAlign>;
+using Vec18f = Eigen::Matrix<float, 18, 1, Eigen::DontAlign>;
 
 using Mat1d = Eigen::Matrix<double, 1, 1, Eigen::DontAlign>;
 using Mat2d = Eigen::Matrix<double, 2, 2, Eigen::DontAlign>;
@@ -37,20 +38,30 @@ using Mat23d = Eigen::Matrix<double, 2, 3, Eigen::DontAlign>;
 using Mat32d = Eigen::Matrix<double, 3, 2, Eigen::DontAlign>;
 using Mat3d = Eigen::Matrix<double, 3, 3, Eigen::DontAlign>;
 using Mat3f = Eigen::Matrix<float, 3, 3, Eigen::DontAlign>;
+using Mat3_18d = Eigen::Matrix<double, 3, 18, Eigen::DontAlign>;
+using Mat3_18f = Eigen::Matrix<float, 3, 18, Eigen::DontAlign>;
 using Mat4d = Eigen::Matrix<double, 4, 4, Eigen::DontAlign>;
 using Mat4f = Eigen::Matrix<float, 4, 4, Eigen::DontAlign>;
 using Mat5d = Eigen::Matrix<double, 5, 5, Eigen::DontAlign>;
 using Mat5f = Eigen::Matrix<float, 5, 5, Eigen::DontAlign>;
 using Mat6d = Eigen::Matrix<double, 6, 6, Eigen::DontAlign>;
 using Mat6f = Eigen::Matrix<float, 6, 6, Eigen::DontAlign>;
+using Mat6_18d = Eigen::Matrix<double, 6, 18, Eigen::DontAlign>;
+using Mat6_18f = Eigen::Matrix<float, 6, 18, Eigen::DontAlign>;
 using Mat9d = Eigen::Matrix<double, 9, 9, Eigen::DontAlign>;
 using Mat96d = Eigen::Matrix<double, 9, 6, Eigen::DontAlign>;
 using Mat15d = Eigen::Matrix<double, 15, 15, Eigen::DontAlign>;
+using Mat18_3d = Eigen::Matrix<double, 18, 3, Eigen::DontAlign>;
+using Mat18_3f = Eigen::Matrix<float, 18, 3, Eigen::DontAlign>;
+using Mat18_6d = Eigen::Matrix<double, 18, 6, Eigen::DontAlign>;
+using Mat18_6f = Eigen::Matrix<float, 18, 6, Eigen::DontAlign>;
 using Mat18d = Eigen::Matrix<double, 18, 18, Eigen::DontAlign>;
+using Mat18f = Eigen::Matrix<float, 18, 18, Eigen::DontAlign>;
 
 using VecXd = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::DontAlign>;
 using MatXd = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::DontAlign>;
 using MatX18d = Eigen::Matrix<double, Eigen::Dynamic, 18, Eigen::DontAlign>;
+using MatX18f = Eigen::Matrix<float, Eigen::Dynamic, 18, Eigen::DontAlign>;
 
 using Quatd = Eigen::Quaternion<double, Eigen::DontAlign>;
 using Quatf = Eigen::Quaternion<float, Eigen::DontAlign>;
@@ -121,7 +132,7 @@ using SO3f = Sophus::SO3<float, Eigen::DontAlign>;
 // using SE2 = Sophus::SE2d;
 // using SE2f = Sophus::SE2f;
 // using SO2 = Sophus::SO2d;
-// using SE3 = Sophus::SE3d;
+// using SE3f = Sophus::SE3d;
 // using SE3f = Sophus::SE3f;
 // using SO3 = Sophus::SO3d;
 
@@ -170,11 +181,11 @@ inline size_t hash_vec<3>::operator()(const Eigen::Matrix<int, 3, 1>& v) const {
 // };
 
 template <typename S>
-inline SE3 Mat4ToSE3(const Eigen::Matrix<S, 4, 4>& m) {
+inline SE3f Mat4ToSE3(const Eigen::Matrix<S, 4, 4>& m) {
     /// 对R做归一化，防止sophus里的检查不过
     Quatd q(m.template block<3, 3>(0, 0).template cast<double>());
     q.normalize();
-    return SE3(q, m.template block<3, 1>(0, 3).template cast<double>());
+    return SE3f(q, m.template block<3, 1>(0, 3).template cast<double>());
 }
 
 }  // namespace pose_fusion

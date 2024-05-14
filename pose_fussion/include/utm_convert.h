@@ -15,8 +15,8 @@ namespace pose_fusion {
  * @param map_origin    地图原点，指定时，将从UTM位置中减掉坐标原点
  * @return
  */
-bool ConvertGps2UTM(GNSS& gnss_reading, const Vec2d& antenna_pos, const double& antenna_angle,
-                    const Vec3d& map_origin = Vec3d::Zero());
+bool ConvertGps2UTM(GNSS& gnss_reading, const Vec2f& antenna_pos, const float& antenna_angle,
+                    const Vec3f& map_origin = Vec3f::Zero());
 
 /**
  * 仅转换平移部分的经纬度，不作外参和角度处理
@@ -32,7 +32,7 @@ bool ConvertGps2UTMOnlyTrans(GNSS& gnss_reading);
  * @param utm_coor
  * @return
  */
-bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor);
+bool LatLon2UTM(const Vec2f& latlon, UTMCoordinate& utm_coor);
 
 /**
  * UTM转经纬度
@@ -40,7 +40,7 @@ bool LatLon2UTM(const Vec2d& latlon, UTMCoordinate& utm_coor);
  * @param latlon
  * @return
  */
-bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2d& latlon);
+bool UTM2LatLon(const UTMCoordinate& utm_coor, Vec2f& latlon);
 
 }  // namespace pose_fusion
 
