@@ -22,12 +22,12 @@ struct ESKF_Options {
     float circle_pulse_ = 1024.0;  // 编码器每圈脉冲数
 
     /// RTK 观测参数
-    float gnss_pos_noise_    = 0.25;                                // GNSS位置噪声
-    float gnss_height_noise_ = 0.25;                                // GNSS高度噪声
+    float gnss_pos_noise_    = 0.3;                                // GNSS位置噪声
+    float gnss_height_noise_ = 0.4;                                // GNSS高度噪声
     float gnss_ang_noise_    = 1.0 * pose_fusion::math::kDEG2RAD;  // GNSS旋转噪声
 
     // 磁力计观测参数
-    float mag_noise_ = 0.05;    // 磁力计测量噪声
+    float mag_noise_ = 0.3;    // 磁力计测量噪声
 
     /// 其他配置
     bool update_bias_gyro_ = true;  // 是否更新陀螺bias
