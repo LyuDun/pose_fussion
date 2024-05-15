@@ -144,7 +144,7 @@ struct MovingAverageFilter {
         for (int i = 0; i < window_size; ++i) {
             sum += window[i];
         }
-        return sum / window_size;
+        return sum / window.size();
     }
 };
 

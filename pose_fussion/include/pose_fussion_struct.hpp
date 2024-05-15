@@ -40,7 +40,7 @@ struct StaticIMUInitOptions {
     int init_queue_max_size_ = 500;  // 初始化IMU队列最大长度
     int static_odom_pulse_ = 5;           // 静止时轮速计输出噪声
     float max_static_gyro_var = 0.5;     // 静态下陀螺测量方差
-    float max_static_acce_var = 0.5;    // 静态下加计测量方差
+    float max_static_acce_var = 0.05;    // 静态下加计测量方差
     float gravity_norm_ = 9.81;          // 重力大小
     bool use_speed_for_static_checking_ = false;  // 是否使用odom来判断车辆静止（部分数据集没有odom选项）
 };

@@ -22,6 +22,9 @@ int main(int argc, char** argv) {
     int gnss_type;
     double time, gx, gy, gz, ax, ay, az, mx, my, mz, wl, wr, lat, lon, alt = 0.0;
 
+    bool get_first_mag = false;
+    bool get_first_imu = false;
+
 
     while (!fin.eof()) {
         std::string line;
@@ -58,7 +61,7 @@ int main(int argc, char** argv) {
                 PoseFussion_GNSSProcess(pose_fussion_ptr, (float)time, (float)gnss_type, lat, lon, alt);
                 auto afterTime = std::chrono::steady_clock::now();
                 float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
-	            std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
+	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
             } else if (data_type == "MAG") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> mx >> my >> mz;
@@ -70,11 +73,15 @@ int main(int argc, char** argv) {
         } else {
             if (data_type == "IMU") {
                 ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
+                get_first_imu = true;
             } else if (data_type == "MAG") {
-                ss >> mx >> my >> mz;
+                ss >> time >> mx >> my >> mz;
+                get_first_mag = true;
             }
-            // printf("init %f %f %f %f %f %f %f %f %f\n", gx, gy, gz, ax, ay, az, mx, my, mz);
-            PoseFussion_TryInit(pose_fussion_ptr, (float)time, (float)gx, (float)gy, (float)gz, (float)ax, (float)ay, (float)az, (float)mx, (float)my, (float)mz);
+            if (get_first_mag && get_first_imu) {
+                // printf("init %f %f %f %f %f %f %f %f %f\n", gx, gy, gz, ax, ay, az, mx, my, mz);
+                PoseFussion_TryInit(pose_fussion_ptr, (float)time, (float)gx, (float)gy, (float)gz, (float)ax, (float)ay, (float)az, (float)mx, (float)my, (float)mz);
+            }
         }
         
         float x, y, z, roll, pitch, yaw = 0.0;
@@ -83,7 +90,7 @@ int main(int argc, char** argv) {
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
     }
 
     if (fout.is_open()) fout.close();

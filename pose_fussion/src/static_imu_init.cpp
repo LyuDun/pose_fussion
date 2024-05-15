@@ -77,6 +77,7 @@ bool StaticIMUInit::AddIMUMag(const IMU& imu, const Mag& magnet) {
     if (init_time > options_.init_time_seconds_) {
         // 尝试初始化逻辑
         TryInit();
+        std::cout << "TryInit init_imu_deque_ size:" << init_imu_deque_.size() << std::endl;
     }
 
     // 维持初始化队列长度
@@ -93,9 +94,6 @@ bool StaticIMUInit::TryInit() {
     if (init_imu_deque_.size() < 10) {
         return false;
     }
-    // std::cout << imu.gyro_ << std::endl;
-    // std::cout << imu.acce_ << std::endl;
-    // std::cout << magnet.mag_ << std::endl;
     // 计算均值和方差
     Vec3f mean_gyro, mean_acce, mean_mag;
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_gyro, cov_gyro_, [](const IMU& imu) { return imu.gyro_; });
