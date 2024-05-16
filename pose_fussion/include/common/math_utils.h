@@ -138,11 +138,13 @@ struct MovingAverageFilter {
 
     T filter(const T& new_value) {
         window.push_back(new_value);
-        if (window.size() > window_size) window.pop_front();
+        if ((!window.empty()) && window.size() > window_size) {
+            window.pop_front();
+        }
 
         T sum = T::Zero();
-        for (int i = 0; i < window_size; ++i) {
-            sum += window[i];
+        for (const auto& value : window) {
+            sum += value;
         }
         return sum / window.size();
     }
