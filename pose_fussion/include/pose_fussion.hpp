@@ -43,7 +43,10 @@ private:
     // 低通滤波器
     math::LowPassFilter<Vec3d> low_pass_filter_;
     // 滑动均值滤波器
-    math::MovingAverageFilter<Vec3d> moving_average_filter_;
+    int acc_filter_window_size_ = 10;
+    math::MovingAverageFilter<Vec3d> acc_moving_average_filter_;
+    int gnss_filter_window_size_ = 3;
+    math::MovingAverageFilter<Vec3d> gnss_moving_average_filter_;
 };
 
 }  // namespace pose_fusion
