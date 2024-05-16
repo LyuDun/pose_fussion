@@ -20,8 +20,8 @@ class PoseFussion {
     bool IsIMUInit() {
         return imu_inited;
     }
-    void GetPose(float &x, float &y, float &z);
-    void GetRotation(float &roll, float &pitch, float &yaw);
+    void GetPose(double &x, double &y, double &z);
+    void GetRotation(double &roll, double &pitch, double &yaw);
 
 private:
     // 初始化器
@@ -33,17 +33,17 @@ private:
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
-    Vec3f origin        = Vec3f::Zero();
-    Vec2f antenna_pos   = Vec2f(-0.05, -0.02);  // 安装位置
-    float antenna_angle= 0.0;
+    Vec3d origin        = Vec3d::Zero();
+    Vec2d antenna_pos   = Vec2d(-0.05, -0.02);  // 安装位置
+    double antenna_angle= 0.0;
 
     // 融合状态
     NavStatef state_;
 
     // 低通滤波器
-    math::LowPassFilter<Vec3f> low_pass_filter_;
+    math::LowPassFilter<Vec3d> low_pass_filter_;
     // 滑动均值滤波器
-    math::MovingAverageFilter<Vec3f> moving_average_filter_;
+    math::MovingAverageFilter<Vec3d> moving_average_filter_;
 };
 
 }  // namespace pose_fusion

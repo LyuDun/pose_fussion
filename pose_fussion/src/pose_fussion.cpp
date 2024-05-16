@@ -3,7 +3,7 @@
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
     low_pass_filter_.alpha = 0.4;
-    moving_average_filter_.window_size = 10;
+    moving_average_filter_.window_size = 20;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -18,8 +18,8 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
-    // Vec3f filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
-    Vec3f filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
+    // Vec3d filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
+    Vec3d filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
     IMU filtered_imu = imu;
     filtered_imu.acce_ = filtered_imu_acc;
     /// GNSS 也接收到之后，再开始进行预测
@@ -72,8 +72,8 @@ void PoseFussion::MagProcess(const Mag& magnet) {
     eskf.ObserveMag(magnet);
 }
 void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
-    // Vec3f filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
-    Vec3f filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
+    // Vec3d filtered_imu_acc = low_pass_filter_.filter(imu.acce_);
+    Vec3d filtered_imu_acc = moving_average_filter_.filter(imu.acce_);
     IMU filtered_imu = imu;
     filtered_imu.acce_ = filtered_imu_acc;
     if (!imu_init.InitSuccess()) {
@@ -89,10 +89,10 @@ void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
         return;
     }
 }
-void PoseFussion::GetPose(float &x, float &y, float &z) {
+void PoseFussion::GetPose(double &x, double &y, double &z) {
     state_.GetPose(x, y, z);
 }
-void PoseFussion::GetRotation(float &roll, float &pitch, float &yaw) {
+void PoseFussion::GetRotation(double &roll, double &pitch, double &yaw) {
     state_.GetRollPitchYaw(roll, pitch, yaw);
 }
 }  // namespace pose_fusion

@@ -32,16 +32,16 @@ struct UTMCoordinate {
 /// 一个GNSS读数结构
 struct GNSS {
     GNSS() = default;
-    GNSS(float unix_time, int status, const Vec3d& lat_lon_alt)
+    GNSS(double unix_time, int status, const Vec3d& lat_lon_alt)
         : unix_time_(unix_time), lat_lon_alt_(lat_lon_alt) {
         status_ = GpsStatusType(status);
     }
-    float unix_time_ = 0;                                  // unix系统时间
+    double unix_time_ = 0;                                  // unix系统时间
     GpsStatusType status_ = GpsStatusType::GNSS_NOT_EXIST;      // GNSS 状态位
     Vec3d lat_lon_alt_    = Vec3d::Zero();                      // 经度、纬度、高度，前二者单位为度
     UTMCoordinate utm_;                                         // UTM 坐标（区域之类的也在内）
     bool utm_valid_ = false;  // UTM 坐标是否已经计算（若经纬度给出错误数值，此处也为false）
-    SE3f utm_pose_;            // 用于后处理的6DoF Pose
+    SE3 utm_pose_;            // 用于后处理的6DoF Pose
 };
 
 }  // namespace pose_fusion

@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
                 PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
+	            std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
             } else if (data_type == "ODOM") {
                 ss >> time >> wl >> wr;
                 PoseFussion_OdomProcess(pose_fussion_ptr, time, wl, wr);
@@ -61,14 +61,14 @@ int main(int argc, char** argv) {
                 PoseFussion_GNSSProcess(pose_fussion_ptr, time, gnss_type, lat, lon, alt);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
+	            std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
             } else if (data_type == "MAG") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> mx >> my >> mz;
                 PoseFussion_MagProcess(pose_fussion_ptr, time, mx, my, mz);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            // std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
+	            std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
             }
         } else {
             if (data_type == "IMU") {
@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
     }
 
     if (fout.is_open()) fout.close();

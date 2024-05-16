@@ -21,7 +21,7 @@ bool StaticIMUInit::AddIMU(const IMU& imu) {
     // 记入初始化队列
     init_imu_deque_.push_back(imu);
 
-    float init_time = imu.timestamp_ - init_start_time_;  // 初始化经过时间
+    double init_time = imu.timestamp_ - init_start_time_;  // 初始化经过时间
     if (init_time > options_.init_time_seconds_) {
         // 尝试初始化逻辑
         TryInit();
@@ -73,7 +73,7 @@ bool StaticIMUInit::AddIMUMag(const IMU& imu, const Mag& magnet) {
     init_imu_deque_.push_back(imu);
     init_mag_deque_.push_back(magnet);
 
-    float init_time = imu.timestamp_ - init_start_time_;  // 初始化经过时间
+    double init_time = imu.timestamp_ - init_start_time_;  // 初始化经过时间
     if (init_time > options_.init_time_seconds_) {
         // 尝试初始化逻辑
         TryInit();
@@ -95,7 +95,7 @@ bool StaticIMUInit::TryInit() {
         return false;
     }
     // 计算均值和方差
-    Vec3f mean_gyro, mean_acce, mean_mag;
+    Vec3d mean_gyro, mean_acce, mean_mag;
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_gyro, cov_gyro_, [](const IMU& imu) { return imu.gyro_; });
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_acce, cov_acce_, [this](const IMU& imu) { return imu.acce_; });
     math::ComputeMeanAndCovDiag(init_mag_deque_, mean_mag, cov_mag_, [this](const Mag& magnet) { return magnet.mag_.normalized(); });
@@ -119,12 +119,12 @@ bool StaticIMUInit::TryInit() {
     }
 
     // Step 1: 计算初始航向角
-    Vec3f normalized_mag = mean_mag.normalized();
-    float heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
+    Vec3d normalized_mag = mean_mag.normalized();
+    double heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
     std::cout << "heading_rad" << heading_rad << std::endl;
     // Step 2: 使用加速度计数据计算设备的倾斜角度
-    float roll  = atan2(mean_acce[1], mean_acce[2]);
-    float pitch = atan2(-mean_acce[0], sqrt(mean_acce[1] * mean_acce[1] + mean_acce[2] * mean_acce[2]));
+    double roll  = atan2(mean_acce[1], mean_acce[2]);
+    double pitch = atan2(-mean_acce[0], sqrt(mean_acce[1] * mean_acce[1] + mean_acce[2] * mean_acce[2]));
     // Step 3: 校正航向角
     // 用倾斜角度校正初始航向角
     origin_mag_yaw_ = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));

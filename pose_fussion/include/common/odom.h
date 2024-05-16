@@ -7,12 +7,12 @@ namespace pose_fusion {
 
 struct Odom {
     Odom() {}
-    Odom(float timestamp, float left_pulse, float right_pulse)
+    Odom(double timestamp, double left_pulse, double right_pulse)
         : timestamp_(timestamp), left_pulse_(left_pulse), right_pulse_(right_pulse) {}
 
-    float timestamp_ = 0.0;
-    float left_pulse_ = 0.0;  // 左右轮的单位时间转过的脉冲数
-    float right_pulse_ = 0.0;
+    double timestamp_ = 0.0;
+    double left_pulse_ = 0.0;  // 左右轮的单位时间转过的脉冲数
+    double right_pulse_ = 0.0;
 };
 
 }  // namespace pose_fusion

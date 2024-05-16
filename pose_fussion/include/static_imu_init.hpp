@@ -38,14 +38,14 @@ class StaticIMUInit {
     bool InitSuccess() const { return init_success_; }
 
     /// 获取各Cov, bias, gravity
-    Vec3f GetCovGyro() const { return cov_gyro_; }
-    Vec3f GetCovAcce() const { return cov_acce_; }
-    Vec3f GetCovMag() const { return cov_mag_; }
-    Vec3f GetInitBg() const { return init_bg_; }
-    Vec3f GetInitBa() const { return init_ba_; }
-    Vec3f GetInitBm() const { return init_bm_; }
-    Vec3f GetGravity() const { return gravity_; }
-    float GetOriginMagYaw() const {return origin_mag_yaw_;}
+    Vec3d GetCovGyro() const { return cov_gyro_; }
+    Vec3d GetCovAcce() const { return cov_acce_; }
+    Vec3d GetCovMag() const { return cov_mag_; }
+    Vec3d GetInitBg() const { return init_bg_; }
+    Vec3d GetInitBa() const { return init_ba_; }
+    Vec3d GetInitBm() const { return init_bm_; }
+    Vec3d GetGravity() const { return gravity_; }
+    double GetOriginMagYaw() const {return origin_mag_yaw_;}
 
    private:
     /// 尝试对系统初始化
@@ -53,19 +53,19 @@ class StaticIMUInit {
 
     StaticIMUInitOptions options_;                 // 选项信息
     bool init_success_ = false;       // 初始化是否成功
-    Vec3f cov_gyro_ = Vec3f::Zero();  // 陀螺测量噪声协方差（初始化时评估）
-    Vec3f cov_acce_ = Vec3f::Zero();  // 加计测量噪声协方差（初始化时评估）
-    Vec3f cov_mag_ = Vec3f::Zero();  // 磁力计计测量噪声协方差（初始化时评估）
-    Vec3f init_bg_ = Vec3f::Zero();   // 陀螺初始零偏
-    Vec3f init_ba_ = Vec3f::Zero();   // 加计初始零偏
-    Vec3f init_bm_ = Vec3f::Zero();   // 磁力初始零偏
-    Vec3f gravity_ = Vec3f::Zero();   // 重力
-    float origin_mag_yaw_ = 0.0;     // 初始磁力计指向的航向角
+    Vec3d cov_gyro_ = Vec3d::Zero();  // 陀螺测量噪声协方差（初始化时评估）
+    Vec3d cov_acce_ = Vec3d::Zero();  // 加计测量噪声协方差（初始化时评估）
+    Vec3d cov_mag_ = Vec3d::Zero();  // 磁力计计测量噪声协方差（初始化时评估）
+    Vec3d init_bg_ = Vec3d::Zero();   // 陀螺初始零偏
+    Vec3d init_ba_ = Vec3d::Zero();   // 加计初始零偏
+    Vec3d init_bm_ = Vec3d::Zero();   // 磁力初始零偏
+    Vec3d gravity_ = Vec3d::Zero();   // 重力
+    double origin_mag_yaw_ = 0.0;     // 初始磁力计指向的航向角
     bool is_static_ = false;          // 标志车辆是否静止
     std::deque<IMU> init_imu_deque_;  // IMU初始化用的数据
     std::deque<Mag> init_mag_deque_;  // 磁力计初始化用的数据
-    float current_time_ = 0.0;       // 当前时间
-    float init_start_time_ = 0.0;    // 静止的初始时间
+    double current_time_ = 0.0;       // 当前时间
+    double init_start_time_ = 0.0;    // 静止的初始时间
 };
 
 }  // namespace pose_fusion

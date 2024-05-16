@@ -15,9 +15,9 @@
 namespace pose_fusion::math {
 
 // 常量定义
-constexpr float kDEG2RAD = M_PI / 180.0;  // deg->rad
-constexpr float kRAD2DEG = 180.0 / M_PI;  // rad -> deg
-constexpr float G_m_s2 = 9.81;            // 重力大小
+constexpr double kDEG2RAD = M_PI / 180.0;  // deg->rad
+constexpr double kRAD2DEG = 180.0 / M_PI;  // rad -> deg
+constexpr double G_m_s2 = 9.81;            // 重力大小
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -35,7 +35,7 @@ constexpr float G_m_s2 = 9.81;            // 重力大小
 
 // #define WRAP_TO_PI(phi)   fmod((phi + M_PI), M_2PI) - M_PI
 
-#define WRAP_TO_PI(phi) static_cast<float>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
+#define WRAP_TO_PI(phi) static_cast<double>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
 
 #ifndef DEG2RAD
 #define DEG2RAD(angle) ((angle * M_PI) / 180)
@@ -72,18 +72,18 @@ void ComputeMeanAndCovDiag(const C& data, D& mean, D& cov_diag, Getter&& getter)
  * 计算一个容器内数据的均值与矩阵形式协方差
  * @tparam C    容器类型
  * @tparam int 　数据维度
- * @tparam Getter   获取数据函数, 接收一个容器内数据类型，返回一个Eigen::Matrix<float, dim,1> 矢量类型
+ * @tparam Getter   获取数据函数, 接收一个容器内数据类型，返回一个Eigen::Matrix<double, dim,1> 矢量类型
  */
 template <typename C, int dim, typename Getter>
-void ComputeMeanAndCov(const C& data, Eigen::Matrix<float, dim, 1>& mean, Eigen::Matrix<float, dim, dim>& cov,
+void ComputeMeanAndCov(const C& data, Eigen::Matrix<double, dim, 1>& mean, Eigen::Matrix<double, dim, dim>& cov,
                        Getter&& getter) {
-    using D = Eigen::Matrix<float, dim, 1>;
-    using E = Eigen::Matrix<float, dim, dim>;
+    using D = Eigen::Matrix<double, dim, 1>;
+    using E = Eigen::Matrix<double, dim, dim>;
     size_t len = data.size();
     assert(len > 1);
 
     // clang-format off
-    mean = std::accumulate(data.begin(), data.end(), Eigen::Matrix<float, dim, 1>::Zero().eval(),
+    mean = std::accumulate(data.begin(), data.end(), Eigen::Matrix<double, dim, 1>::Zero().eval(),
                            [&getter](const D& sum, const typename C::value_type& data) -> D { return sum + getter(data); }) / len;
     cov = std::accumulate(data.begin(), data.end(), E::Zero().eval(),
                           [&mean, &getter](const E& sum, const typename C::value_type& data) -> E {
@@ -161,7 +161,7 @@ struct LowPassFilter {
 };
 
 // template <typename S>
-// bool FitPlane(std::vector<Eigen::Matrix<S, 3, 1>>& data, Eigen::Matrix<S, 4, 1>& plane_coeffs, float eps = 1e-2) {
+// bool FitPlane(std::vector<Eigen::Matrix<S, 3, 1>>& data, Eigen::Matrix<S, 4, 1>& plane_coeffs, double eps = 1e-2) {
 //     if (data.size() < 3) {
 //         return false;
 //     }
@@ -177,7 +177,7 @@ struct LowPassFilter {
 
 //     // check error eps
 //     for (int i = 0; i < data.size(); ++i) {
-//         float err = plane_coeffs.template head<3>().dot(data[i]) + plane_coeffs[3];
+//         double err = plane_coeffs.template head<3>().dot(data[i]) + plane_coeffs[3];
 //         if (err * err > eps) {
 //             return false;
 //         }
@@ -188,7 +188,7 @@ struct LowPassFilter {
 
 // template <typename S>
 // bool FitLine(std::vector<Eigen::Matrix<S, 3, 1>>& data, Eigen::Matrix<S, 3, 1>& origin, Eigen::Matrix<S, 3, 1>& dir,
-//              float eps = 0.2) {
+//              double eps = 0.2) {
 //     if (data.size() < 2) {
 //         return false;
 //     }
@@ -231,7 +231,7 @@ struct LowPassFilter {
 // }
 
 /// 将角度保持在正负PI以内
-inline void KeepAngleInPI(float& angle) {
+inline void KeepAngleInPI(double& angle) {
     while (angle < -M_PI) {
         angle = angle + 2 * M_PI;
     }
@@ -242,16 +242,16 @@ inline void KeepAngleInPI(float& angle) {
 
 // bilinear interpolation
 // template <typename T>
-// inline float GetPixelValue(const cv::Mat& img, float x, float y) {
+// inline double GetPixelValue(const cv::Mat& img, double x, double y) {
 //     // boundary check
 //     if (x < 0) x = 0;
 //     if (y < 0) y = 0;
 //     if (x >= img.cols) x = img.cols - 1;
 //     if (y >= img.rows) y = img.rows - 1;
 //     const T* data = &img.at<T>(floor(y), floor(x));
-//     float xx = x - floor(x);
-//     float yy = y - floor(y);
-//     return float((1 - xx) * (1 - yy) * data[0] + xx * (1 - yy) * data[1] + (1 - xx) * yy * data[img.step / sizeof(T)] +
+//     double xx = x - floor(x);
+//     double yy = y - floor(y);
+//     return double((1 - xx) * (1 - yy) * data[0] + xx * (1 - yy) * data[1] + (1 - xx) * yy * data[img.step / sizeof(T)] +
 //                  xx * yy * data[img.step / sizeof(T) + 1]);
 // }
 
@@ -271,15 +271,15 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 
 // /// 正态分布pdf
 // template <typename T, int N = 2>
-// inline float GaussianPDF(const Eigen::Matrix<T, N, 1>& mean, const Eigen::Matrix<T, N, N>& cov,
+// inline double GaussianPDF(const Eigen::Matrix<T, N, 1>& mean, const Eigen::Matrix<T, N, N>& cov,
 //                           const Eigen::Matrix<T, N, 1>& x) {
-//     float det = std::fabs(cov.determinant());
-//     float exp_part = ((x - mean).transpose() * cov.inverse() * (x - mean))(0, 0);
+//     double det = std::fabs(cov.determinant());
+//     double exp_part = ((x - mean).transpose() * cov.inverse() * (x - mean))(0, 0);
 //     return exp(-0.5 * exp_part) / (2 * M_PI * sqrt(det));
 // }
 
 // /// PCD点转Eigen
-// template <typename PointT, typename S = float, int N>
+// template <typename PointT, typename S = double, int N>
 // inline Eigen::Matrix<S, N, 1> ToEigen(const PointT& pt) {
 //     Eigen::Matrix<S, N, 1> v;
 //     if (N == 2) {
@@ -433,7 +433,7 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * 估计平面：基于colPivHouseholderQr解平面方程，使用动态矩阵保存点云坐标
 //  */
 // template <typename T>
-// inline bool esti_plane_dynamic(Eigen::Matrix<T, 4, 1>& abcd, const std::vector<Vec3d>& point, const float& threshold) {
+// inline bool esti_plane_dynamic(Eigen::Matrix<T, 4, 1>& abcd, const std::vector<Vec3d>& point, const double& threshold) {
 //     if (point.size() < 3) {
 //         // LOG(ERROR) << "the number of points should not be less than 3, given " << point.size();
 //         std::cout << "the number of points should not be less than 3, given " << point.size() << std::endl;
@@ -441,8 +441,8 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //     }
 //     // Marked by xiaotao:
 //     // 矩阵A和b的类型别动（包括double和Eigen::Dynamic），当points.size()为3或4时可能会出问题，原因不知。
-//     Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic> A(point.size(), 3);
-//     Eigen::Matrix<float, Eigen::Dynamic, 1> b(point.size(), 1);
+//     Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic> A(point.size(), 3);
+//     Eigen::Matrix<double, Eigen::Dynamic, 1> b(point.size(), 1);
 //     A.setZero();
 //     b.setConstant(-1.0f);
 //     for (int j = 0; j < point.size(); j++) {
@@ -450,9 +450,9 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //         A(j, 1) = point[j][1];
 //         A(j, 2) = point[j][2];
 //     }
-//     Eigen::Matrix<float, 3, 1> normvec = A.colPivHouseholderQr().solve(b);
+//     Eigen::Matrix<double, 3, 1> normvec = A.colPivHouseholderQr().solve(b);
 
-//     const float len_inv = 1.0f / normvec.norm();
+//     const double len_inv = 1.0f / normvec.norm();
 //     abcd(0, 0) = normvec(0, 0) = normvec(0, 0) * len_inv;
 //     abcd(1, 0) = normvec(1, 0) = normvec(1, 0) * len_inv;
 //     abcd(2, 0) = normvec(2, 0) = normvec(2, 0) * len_inv;
@@ -474,8 +474,8 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * @param new_mean 合并后均值
 //  * @param new_var2 合并后方差
 //  */
-// inline void HistoryMeanAndVar(size_t hist_n, float hist_mean, float hist_var2, size_t curr_n, float curr_mean,
-//                               float curr_var2, float& new_mean, float& new_var2) {
+// inline void HistoryMeanAndVar(size_t hist_n, double hist_mean, double hist_var2, size_t curr_n, double curr_mean,
+//                               double curr_var2, double& new_mean, double& new_var2) {
 //     new_mean = (hist_n * hist_mean + curr_n * curr_mean) / (hist_n + curr_n);
 //     new_var2 = (hist_n * (hist_var2 + (new_mean - hist_mean) * (new_mean - hist_mean)) +
 //                 curr_n * (curr_var2 + (new_mean - curr_mean) * (new_mean - curr_mean))) /
@@ -499,15 +499,15 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * @return
 //  */
 // template <typename T, typename C, typename FT, typename FP>
-// inline bool PoseInterp(float query_time, C&& data, FT&& take_time_func, FP&& take_pose_func, SE3& result,
-//                        T& best_match, float time_th = 0.5) {
+// inline bool PoseInterp(double query_time, C&& data, FT&& take_time_func, FP&& take_pose_func, SE3& result,
+//                        T& best_match, double time_th = 0.5) {
 //     if (data.empty()) {
 //         // LOG(INFO) << "cannot interp because data is empty. ";
 //         std::cout << "cannot interp because data is empty. " << std::endl;
 //         return false;
 //     }
 
-//     float last_time = take_time_func(*data.rbegin());
+//     double last_time = take_time_func(*data.rbegin());
 //     if (query_time > last_time) {
 //         if (query_time < (last_time + time_th)) {
 //             // 尚可接受
@@ -532,8 +532,8 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //     auto match_iter_n = match_iter;
 //     match_iter_n++;
 
-//     float dt = take_time_func(*match_iter_n) - take_time_func(*match_iter);
-//     float s = (query_time - take_time_func(*match_iter)) / dt;  // s=0 时为第一帧，s=1时为next
+//     double dt = take_time_func(*match_iter_n) - take_time_func(*match_iter);
+//     double s = (query_time - take_time_func(*match_iter)) / dt;  // s=0 时为第一帧，s=1时为next
 //     // 出现了 dt为0的bug
 //     if (fabs(dt) < 1e-6) {
 //         best_match = *match_iter;
@@ -588,30 +588,30 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //     return std::make_pair(cosi, sinc);
 // }
 
-// inline float exp(Vec3d& result, const Vec3d& vec, const float& scale = 1) {
-//     float norm2 = vec.squaredNorm();
-//     std::pair<float, float> cos_sinc = cos_sinc_sqrt(scale * scale * norm2);
-//     float mult = cos_sinc.second * scale;
+// inline double exp(Vec3d& result, const Vec3d& vec, const double& scale = 1) {
+//     double norm2 = vec.squaredNorm();
+//     std::pair<double, double> cos_sinc = cos_sinc_sqrt(scale * scale * norm2);
+//     double mult = cos_sinc.second * scale;
 //     result = mult * vec;
 //     return cos_sinc.first;
 // }
 
-// inline SO3 exp(const Vec3d& vec, const float& scale = 1) {
-//     float norm2 = vec.squaredNorm();
-//     std::pair<float, float> cos_sinc = cos_sinc_sqrt(scale * scale * norm2);
-//     float mult = cos_sinc.second * scale;
+// inline SO3 exp(const Vec3d& vec, const double& scale = 1) {
+//     double norm2 = vec.squaredNorm();
+//     std::pair<double, double> cos_sinc = cos_sinc_sqrt(scale * scale * norm2);
+//     double mult = cos_sinc.second * scale;
 //     Vec3d result = mult * vec;
 //     return SO3(Quatd(cos_sinc.first, result[0], result[1], result[2]));
 // }
 
-// inline Eigen::Matrix<float, 2, 3> PseudoInverse(const Eigen::Matrix<float, 3, 2>& X) {
-//     Eigen::JacobiSVD<Eigen::Matrix<float, 3, 2>> svd(X, Eigen::ComputeFullU | Eigen::ComputeFullV);
+// inline Eigen::Matrix<double, 2, 3> PseudoInverse(const Eigen::Matrix<double, 3, 2>& X) {
+//     Eigen::JacobiSVD<Eigen::Matrix<double, 3, 2>> svd(X, Eigen::ComputeFullU | Eigen::ComputeFullV);
 
 //     Vec2d sv = svd.singularValues();
-//     Eigen::Matrix<float, 3, 2> U = svd.matrixU().block<3, 2>(0, 0);
-//     Eigen::Matrix<float, 2, 2> V = svd.matrixV();
-//     Eigen::Matrix<float, 2, 3> U_adjoint = U.adjoint();
-//     float tolerance = std::numeric_limits<float>::epsilon() * 3 * std::abs(sv(0, 0));
+//     Eigen::Matrix<double, 3, 2> U = svd.matrixU().block<3, 2>(0, 0);
+//     Eigen::Matrix<double, 2, 2> V = svd.matrixV();
+//     Eigen::Matrix<double, 2, 3> U_adjoint = U.adjoint();
+//     double tolerance = std::numeric_limits<double>::epsilon() * 3 * std::abs(sv(0, 0));
 //     sv(0, 0) = std::abs(sv(0, 0)) > tolerance ? 1.0 / sv(0, 0) : 0;
 //     sv(1, 0) = std::abs(sv(1, 0)) > tolerance ? 1.0 / sv(1, 0) : 0;
 
@@ -623,14 +623,14 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * @param v
 //  * @return
 //  */
-// inline Eigen::Matrix<float, 3, 3> A_matrix(const Vec3d& v) {
-//     Eigen::Matrix<float, 3, 3> res;
-//     float squaredNorm = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-//     float norm = std::sqrt(squaredNorm);
+// inline Eigen::Matrix<double, 3, 3> A_matrix(const Vec3d& v) {
+//     Eigen::Matrix<double, 3, 3> res;
+//     double squaredNorm = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+//     double norm = std::sqrt(squaredNorm);
 //     if (norm < 1e-5) {
-//         res = Eigen::Matrix<float, 3, 3>::Identity();
+//         res = Eigen::Matrix<double, 3, 3>::Identity();
 //     } else {
-//         res = Eigen::Matrix<float, 3, 3>::Identity() + (1 - std::cos(norm)) / squaredNorm * SO3::hat(v) +
+//         res = Eigen::Matrix<double, 3, 3>::Identity() + (1 - std::cos(norm)) / squaredNorm * SO3::hat(v) +
 //               (1 - std::sin(norm) / norm) / squaredNorm * SO3::hat(v) * SO3::hat(v);
 //     }
 //     return res;
@@ -732,7 +732,7 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * @return 插值是否成功
 //  */
 // template <typename T>
-// bool PoseInterp(float query_time, const std::map<float, T>& data, const std::function<SE3(const T&)>& take_pose_func,
+// bool PoseInterp(double query_time, const std::map<double, T>& data, const std::function<SE3(const T&)>& take_pose_func,
 //                 SE3& result, T& best_match) {
 //     if (data.empty()) {
 //         // LOG(INFO) << "data is empty";
@@ -763,8 +763,8 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //     match_iter_n++;
 //     assert(match_iter_n != data.end());
 
-//     float dt = match_iter_n->first - match_iter->first;
-//     float s = (query_time - match_iter->first) / dt;  // s=0 时为第一帧，s=1时为next
+//     double dt = match_iter_n->first - match_iter->first;
+//     double s = (query_time - match_iter->first) / dt;  // s=0 时为第一帧，s=1时为next
 
 //     SE3 pose_first = take_pose_func(match_iter->second);
 //     SE3 pose_next = take_pose_func(match_iter_n->second);
