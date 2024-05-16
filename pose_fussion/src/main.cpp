@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
 
     void* pose_fussion_ptr = PoseFussion_Create();
 
-    std::ifstream fin("../../data/5.1.txt");
-    std::ofstream fout("../../data/5.1out.txt");
+    std::ifstream fin("../../data/5.2.txt");
+    std::ofstream fout("../../data/5.2out.txt");
 
     if (!fin) {
         std::cout << "未能找到文件" << std::endl;
@@ -48,26 +48,26 @@ int main(int argc, char** argv) {
             if (data_type == "IMU") {
                 ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
                 auto beforeTime = std::chrono::steady_clock::now();
-                PoseFussion_IMUProcess(pose_fussion_ptr, (float)time, (float)DEG2RAD(gx), (float)DEG2RAD(gy), (float)DEG2RAD(gz), (float)ax, (float)ay, (float)az);
+                PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
                 auto afterTime = std::chrono::steady_clock::now();
-                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
 	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
             } else if (data_type == "ODOM") {
                 ss >> time >> wl >> wr;
-                PoseFussion_OdomProcess(pose_fussion_ptr, (float)time, (float)wl, (float)wr);
+                PoseFussion_OdomProcess(pose_fussion_ptr, time, wl, wr);
             } else if (data_type == "GNSS") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> gnss_type >> lat >> lon >> alt;
-                PoseFussion_GNSSProcess(pose_fussion_ptr, (float)time, (float)gnss_type, lat, lon, alt);
+                PoseFussion_GNSSProcess(pose_fussion_ptr, time, gnss_type, lat, lon, alt);
                 auto afterTime = std::chrono::steady_clock::now();
-                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
 	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
             } else if (data_type == "MAG") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> mx >> my >> mz;
-                PoseFussion_MagProcess(pose_fussion_ptr, (float)time, (float)mx, (float)my, (float)mz);
+                PoseFussion_MagProcess(pose_fussion_ptr, time, mx, my, mz);
                 auto afterTime = std::chrono::steady_clock::now();
-                float duration_millsecond = std::chrono::duration<float, std::milli>(afterTime - beforeTime).count();
+                double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
 	            // std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
             }
         } else {
@@ -80,17 +80,17 @@ int main(int argc, char** argv) {
             }
             if (get_first_mag && get_first_imu) {
                 // printf("init %f %f %f %f %f %f %f %f %f\n", gx, gy, gz, ax, ay, az, mx, my, mz);
-                PoseFussion_TryInit(pose_fussion_ptr, (float)time, (float)gx, (float)gy, (float)gz, (float)ax, (float)ay, (float)az, (float)mx, (float)my, (float)mz);
+                PoseFussion_TryInit(pose_fussion_ptr, time, gx, gy, gz, ax, ay, az, mx, my, mz);
             }
         }
         
-        float x, y, z, roll, pitch, yaw = 0.0;
+        double x, y, z, roll, pitch, yaw = 0.0;
         PoseFussion_GetPoseRotation(pose_fussion_ptr, &x, &y, &z, &roll, &pitch, &yaw);
         fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+        printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
     }
 
     if (fout.is_open()) fout.close();
