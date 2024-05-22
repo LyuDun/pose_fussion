@@ -47,6 +47,8 @@ private:
     math::MovingAverageFilter<Vec3d> acc_moving_average_filter_;
     int gnss_filter_window_size_ = 3;
     math::MovingAverageFilter<Vec3d> gnss_moving_average_filter_;
+    int mag_filter_window_size_ = 10;
+    math::MovingAverageFilter<Vec3d> mag_moving_average_filter_;
 };
 
 }  // namespace pose_fusion

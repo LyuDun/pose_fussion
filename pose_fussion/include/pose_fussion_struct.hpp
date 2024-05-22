@@ -6,7 +6,7 @@
 struct ESKF_Options {
     ESKF_Options() = default;
     /// IMU 测量与零偏参数
-    double imu_dt_ = 0.01;  // IMU测量间隔
+    double imu_dt_ = 0.03;  // IMU测量间隔
     // NOTE IMU噪声项都为离散时间，不需要再乘dt，可以由初始化器指定IMU噪声
     double gyro_var_ = 1e-5;       // 陀螺测量标准差
     double acce_var_ = 1e-2;       // 加计测量标准差

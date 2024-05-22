@@ -4,9 +4,10 @@ namespace pose_fusion {
 
 bool ESKF::Predict(const IMU& imu) {
     // assert(imu.timestamp_ >= current_time_);
-    if (imu.timestamp_ < current_time_) {
-        return false;
-    }
+    // if (imu.timestamp_ < current_time_) {
+    //     std::cout << "imu.timestamp_:" << imu.timestamp_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
 
     double dt = imu.timestamp_ - current_time_;
     if (dt > (5 * options_.imu_dt_) || dt < 0) {
@@ -22,7 +23,7 @@ bool ESKF::Predict(const IMU& imu) {
     Vec3d new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
     SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
 
-    R_ = new_R;
+    // R_ = new_R;
     v_ = new_v;
     p_ = new_p;
     // 其余状态维度不变
@@ -48,9 +49,10 @@ bool ESKF::Predict(const IMU& imu) {
 
 bool ESKF::ObserveWheelSpeed(const Odom& odom) {
     // assert(odom.timestamp_ >= current_time_);
-    if (odom.timestamp_ < current_time_) {
-        return false;
-    }
+    // if (odom.timestamp_ < current_time_) {
+    //     std::cout << "odom.timestamp_:" << odom.timestamp_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
     // odom 修正以及雅可比
     // 使用三维的轮速观测，H为3x18，大部分为零
     Mat3_18d H = Mat3_18d::Zero();
@@ -80,9 +82,10 @@ bool ESKF::ObserveWheelSpeed(const Odom& odom) {
 bool ESKF::ObserveGps(const GNSS& gnss) {
     /// GNSS 观测的修正
     // assert(gnss.unix_time_ >= current_time_);
-    if (gnss.unix_time_ < current_time_) {
-        return false;
-    }
+    // if (gnss.unix_time_ < current_time_) {
+    //     std::cout << "gnss.unix_time_:" << gnss.unix_time_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
     if (gnss.status_ != GpsStatusType::GNSS_FLOAT_SOLUTION && gnss.status_ != GpsStatusType::GNSS_FIXED_SOLUTION) {
         // 非固定解、浮点解
         std::cout << "discard gnss type:" << static_cast<int>(gnss.status_) << std::endl;
@@ -93,12 +96,12 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
         R_ = gnss.utm_pose_.so3();
         p_ = gnss.utm_pose_.translation();
         first_gnss_ = false;
-        current_time_ = gnss.unix_time_;
+        // current_time_ = gnss.unix_time_;
         return true;
     }
 
     ObserveSE3(gnss.utm_pose_, options_.gnss_pos_noise_, options_.gnss_ang_noise_);
-    current_time_ = gnss.unix_time_;
+    // current_time_ = gnss.unix_time_;
 
     return true;
 }
