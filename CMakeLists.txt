@@ -20,18 +20,31 @@ set(LIB_DIR_EIGEN   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/eigen-3.3.7")
 set(EIGEN_INCLUDE_DIR "${ROOT_CMAKE_DIR}${THIRD_PARTY}/eigen-3.3.7/include/eigen3")
 message("Found Eigen version ${Eigen3_VERSION}: ${Eigen3_DIR} ${EIGEN_INCLUDE_DIR}")
 
-
 add_subdirectory(third_party)
 
-file(GLOB_RECURSE  SRCS "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/*.cpp")
+file(GLOB_RECURSE TEST_FILE_SRCS 
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/eskf.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_file.cpp",
+)
+file(GLOB_RECURSE TEST_IO_SRCS 
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/eskf.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_io.cpp",
+)
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/include/)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/eigen-3.3.7/include/)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party/utm/)
 
+add_executable(test_file ${TEST_FILE_SRCS})
+add_dependencies(test_file utmlib)
+target_link_libraries(test_file ${POSE_FUSSION_LIBS} utmlib Eigen3::Eigen stdc++)
 
-list(APPEND SRC_LIST ${SRCS})
-
-add_executable(pose_fussion ${SRC_LIST})
-add_dependencies(pose_fussion utmlib)
-target_link_libraries(pose_fussion ${POSE_FUSSION_LIBS} utmlib Eigen3::Eigen stdc++)
+add_executable(test_io ${TEST_IO_SRCS})
+add_dependencies(test_io utmlib)
+target_link_libraries(test_io ${POSE_FUSSION_LIBS} utmlib Eigen3::Eigen stdc++)
