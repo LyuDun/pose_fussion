@@ -85,8 +85,8 @@ void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
         // 读取初始零偏，设置ESKF
         ESKF_Options options;
         // 噪声由初始化器估计
-        // options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
-        // options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
+        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
         eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity(), imu_init.GetOriginMagYaw());
         imu_inited = true;
         return;

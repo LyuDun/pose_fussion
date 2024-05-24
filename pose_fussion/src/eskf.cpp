@@ -23,7 +23,7 @@ bool ESKF::Predict(const IMU& imu) {
     Vec3d new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
     SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
 
-    // R_ = new_R;
+    R_ = new_R;
     v_ = new_v;
     p_ = new_p;
     // 其余状态维度不变
