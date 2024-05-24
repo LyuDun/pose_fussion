@@ -14,22 +14,19 @@ namespace pose_fusion {
  */
 template <typename T>
 struct NavState {
-    using Vec3 = Eigen::Matrix<T, 3, 1>;
-    using SO3 = Sophus::SO3<T>;
-
     NavState() = default;
 
     // from time, R, p, v, bg, ba
-    explicit NavState(double time, const SO3& R = SO3(), const Vec3& t = Vec3::Zero(), const Vec3& v = Vec3::Zero(),
-                      const Vec3& bg = Vec3::Zero(), const Vec3& ba = Vec3::Zero())
+    explicit NavState(double time, const SO3& R = SO3(), const Vec3d& t = Vec3d::Zero(), const Vec3d& v = Vec3d::Zero(),
+                      const Vec3d& bg = Vec3d::Zero(), const Vec3d& ba = Vec3d::Zero())
         : timestamp_(time), R_(R), p_(t), v_(v), bg_(bg), ba_(ba) {}
 
     // from pose and vel
-    NavState(double time, const SE3& pose, const Vec3& vel = Vec3::Zero())
+    NavState(double time, const SE3& pose, const Vec3d& vel = Vec3d::Zero())
         : timestamp_(time), R_(pose.so3()), p_(pose.translation()), v_(vel) {}
 
     /// 转换到Sophus
-    Sophus::SE3<T> GetSE3() const { return SE3(R_, p_); }
+    SE3 GetSE3() const { return SE3(R_, p_); }
 
     /**
      * @brief 获取坐标
@@ -72,10 +69,10 @@ struct NavState {
 
     double timestamp_ = 0;    // 时间
     SO3 R_;                   // 旋转
-    Vec3 p_ = Vec3::Zero();   // 平移
-    Vec3 v_ = Vec3::Zero();   // 速度
-    Vec3 bg_ = Vec3::Zero();  // gyro 零偏
-    Vec3 ba_ = Vec3::Zero();  // acce 零偏
+    Vec3d p_ = Vec3d::Zero();   // 平移
+    Vec3d v_ = Vec3d::Zero();   // 速度
+    Vec3d bg_ = Vec3d::Zero();  // gyro 零偏
+    Vec3d ba_ = Vec3d::Zero();  // acce 零偏
 };
 
 using NavStated = NavState<double>;

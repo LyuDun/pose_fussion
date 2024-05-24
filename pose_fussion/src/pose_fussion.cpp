@@ -2,7 +2,9 @@
 
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
-    //
+    acc_moving_average_filter_.window_size  = acc_filter_window_size_;
+    gnss_moving_average_filter_.window_size = gnss_filter_window_size_;
+    mag_moving_average_filter_.window_size  = mag_filter_window_size_;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -17,9 +19,11 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
-
+    Vec3d filtered_imu_acc = acc_moving_average_filter_.filter(imu.acce_);
+    IMU filtered_imu = imu;
+    filtered_imu.acce_ = filtered_imu_acc;
     /// GNSS 也接收到之后，再开始进行预测
-    eskf.Predict(imu);
+    eskf.Predict(filtered_imu);
 
     /// predict就会更新ESKF，所以此时就可以发送数据
     state_ = eskf.GetNominalState();
@@ -43,8 +47,9 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
         origin = gnss_convert.utm_pose_.translation();
         first_gnss_set = true;
     }
+    Vec3d filtered_gnss_pose = gnss_moving_average_filter_.filter(gnss_convert.utm_pose_.translation());
+    gnss_convert.utm_pose_.translation() = filtered_gnss_pose;
     gnss_convert.utm_pose_.translation() -= origin;
-
     eskf.ObserveGps(gnss_convert);
 
     state_ = eskf.GetNominalState();
@@ -65,17 +70,23 @@ void PoseFussion::MagProcess(const Mag& magnet) {
     if (!imu_inited) {
         return;
     }
-    eskf.ObserveMag(magnet);
+    Vec3d filtered_mag = mag_moving_average_filter_.filter(magnet.mag_);
+    Mag filtered_magnet = magnet;
+    filtered_magnet.mag_ = filtered_mag;
+    eskf.ObserveMag(filtered_magnet);
 }
 void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
+    Vec3d filtered_imu_acc = acc_moving_average_filter_.filter(imu.acce_);
+    IMU filtered_imu = imu;
+    filtered_imu.acce_ = filtered_imu_acc;
     if (!imu_init.InitSuccess()) {
-        imu_init.AddIMUMag(imu, magnet);
+        imu_init.AddIMUMag(filtered_imu, magnet);
     } else {
         // 读取初始零偏，设置ESKF
         ESKF_Options options;
         // 噪声由初始化器估计
-        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
-        options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
+        // options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        // options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
         eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity(), imu_init.GetOriginMagYaw());
         imu_inited = true;
         return;

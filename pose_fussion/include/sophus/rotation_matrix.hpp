@@ -4,6 +4,10 @@
 #ifndef SOPHUS_ROTATION_MATRIX_HPP
 #define SOPHUS_ROTATION_MATRIX_HPP
 
+// #define EIGEN_DONT_VECTORIZE
+#define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+#define EIGEN_NO_MALLOC 1
+
 #include <Eigen/Dense>
 #include <Eigen/SVD>
 

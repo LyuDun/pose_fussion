@@ -3,9 +3,11 @@
 namespace pose_fusion {
 
 bool ESKF::Predict(const IMU& imu) {
-    if (imu.timestamp_ < current_time_) {
-        return false;
-    }
+    // assert(imu.timestamp_ >= current_time_);
+    // if (imu.timestamp_ < current_time_) {
+    //     std::cout << "imu.timestamp_:" << imu.timestamp_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
 
     double dt = imu.timestamp_ - current_time_;
     if (dt > (5 * options_.imu_dt_) || dt < 0) {
@@ -17,11 +19,11 @@ bool ESKF::Predict(const IMU& imu) {
     }
 
     // nominal state 递推
-    VecT new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
-    VecT new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
+    Vec3d new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
+    Vec3d new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
     SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
 
-    R_ = new_R;
+    // R_ = new_R;
     v_ = new_v;
     p_ = new_p;
     // 其余状态维度不变
@@ -29,13 +31,13 @@ bool ESKF::Predict(const IMU& imu) {
     // error state 递推
     // 计算运动过程雅可比矩阵 F，见(3.47)
     // F实际上是稀疏矩阵，也可以不用矩阵形式进行相乘而是写成散装形式，这里为了教学方便，使用矩阵形式
-    Mat18T F = Mat18T::Identity();                                                 // 主对角线
-    F.template block<3, 3>(0, 3) = Mat3T::Identity() * dt;                         // p 对 v
+    Mat18d F = Mat18d::Identity();                                                 // 主对角线
+    F.template block<3, 3>(0, 3) = Mat3d::Identity() * dt;                         // p 对 v
     F.template block<3, 3>(3, 6) = -R_.matrix() * SO3::hat(imu.acce_ - ba_) * dt;  // v对theta
     F.template block<3, 3>(3, 12) = -R_.matrix() * dt;                             // v 对 ba
-    F.template block<3, 3>(3, 15) = Mat3T::Identity() * dt;                        // v 对 g
+    F.template block<3, 3>(3, 15) = Mat3d::Identity() * dt;                        // v 对 g
     F.template block<3, 3>(6, 6) = SO3::exp(-(imu.gyro_ - bg_) * dt).matrix();     // theta 对 theta
-    F.template block<3, 3>(6, 9) = -Mat3T::Identity() * dt;                        // theta 对 bg
+    F.template block<3, 3>(6, 9) = -Mat3d::Identity() * dt;                        // theta 对 bg
 
     // mean and cov prediction
     dx_ = F * dx_;  // 这行其实没必要算，dx_在重置之后应该为零，因此这步可以跳过，但F需要参与Cov部分计算，所以保留
@@ -46,16 +48,18 @@ bool ESKF::Predict(const IMU& imu) {
 
 
 bool ESKF::ObserveWheelSpeed(const Odom& odom) {
-    if (odom.timestamp_ < current_time_) {
-        return false;
-    }
+    // assert(odom.timestamp_ >= current_time_);
+    // if (odom.timestamp_ < current_time_) {
+    //     std::cout << "odom.timestamp_:" << odom.timestamp_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
     // odom 修正以及雅可比
     // 使用三维的轮速观测，H为3x18，大部分为零
-    Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
-    H.template block<3, 3>(0, 3) = Mat3T::Identity();
+    Mat3_18d H = Mat3_18d::Zero();
+    H.template block<3, 3>(0, 3) = Mat3d::Identity();
 
     // 卡尔曼增益
-    Eigen::Matrix<double, 18, 3> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + odom_noise_).inverse();
+    Mat18_3d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + odom_noise_).inverse();
 
     // velocity obs
     double velo_l = options_.wheel_radius_ * odom.left_pulse_ / options_.circle_pulse_ * 2 * M_PI / options_.odom_span_;
@@ -63,13 +67,13 @@ bool ESKF::ObserveWheelSpeed(const Odom& odom) {
         options_.wheel_radius_ * odom.right_pulse_ / options_.circle_pulse_ * 2 * M_PI / options_.odom_span_;
     double average_vel = 0.5 * (velo_l + velo_r);
 
-    VecT vel_odom(average_vel, 0.0, 0.0);
-    VecT vel_world = R_ * vel_odom;
+    Vec3d vel_odom(average_vel, 0.0, 0.0);
+    Vec3d vel_world = R_ * vel_odom;
 
     dx_ = K * (vel_world - v_);
 
     // update cov
-    cov_ = (Mat18T::Identity() - K * H) * cov_;
+    cov_ = (Mat18d::Identity() - K * H) * cov_;
 
     UpdateAndReset();
     return true;
@@ -77,25 +81,27 @@ bool ESKF::ObserveWheelSpeed(const Odom& odom) {
 
 bool ESKF::ObserveGps(const GNSS& gnss) {
     /// GNSS 观测的修正
-    if (gnss.unix_time_ < current_time_) {
+    // assert(gnss.unix_time_ >= current_time_);
+    // if (gnss.unix_time_ < current_time_) {
+    //     std::cout << "gnss.unix_time_:" << gnss.unix_time_ << "current_time_:" << current_time_ << std::endl;
+    //     return false;
+    // }
+    if (gnss.status_ != GpsStatusType::GNSS_FLOAT_SOLUTION && gnss.status_ != GpsStatusType::GNSS_FIXED_SOLUTION) {
+        // 非固定解、浮点解
+        std::cout << "discard gnss type:" << static_cast<int>(gnss.status_) << std::endl;
         return false;
     }
 
     if (first_gnss_) {
-        // R_ = gnss.utm_pose_.so3();
-        Eigen::Matrix3d modified_rotation;
-        modified_rotation = Eigen::AngleAxisd(0, Eigen::Vector3d::UnitZ()) *
-                            Eigen::AngleAxisd(0, Eigen::Vector3d::UnitY()) *
-                            Eigen::AngleAxisd(0, Eigen::Vector3d::UnitX());
-        R_ = modified_rotation;
+        R_ = gnss.utm_pose_.so3();
         p_ = gnss.utm_pose_.translation();
         first_gnss_ = false;
-        current_time_ = gnss.unix_time_;
+        // current_time_ = gnss.unix_time_;
         return true;
     }
 
     ObserveSE3(gnss.utm_pose_, options_.gnss_pos_noise_, options_.gnss_ang_noise_);
-    current_time_ = gnss.unix_time_;
+    // current_time_ = gnss.unix_time_;
 
     return true;
 }
@@ -114,14 +120,14 @@ bool ESKF::ObserveMag(const Mag& magnet) {
     double yaw_diff = WRAP_TO_PI((origin_mag_yaw_ - corr_yaw) - yaw);
 
     // 使用磁力计观测yaw，H为3x18，大部分为零
-    Eigen::Matrix<double, 3, 18> H = Eigen::Matrix<double, 3, 18>::Zero();
-    H.template block<3, 3>(0, 6)   = Mat3T::Identity();
+    Mat3_18d H = Mat3_18d::Zero();
+    H.template block<3, 3>(0, 6)   = Mat3d::Identity();
     // 卡尔曼增益
-    Eigen::Matrix<double, 18, 3> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + mag_noise_).inverse();
-    Eigen::Vector3d error_(0.0, 0.0, yaw_diff);
+    Mat18_3d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + mag_noise_).inverse();
+    Vec3d error_(0.0, 0.0, yaw_diff);
     dx_ = K * error_;
     // update cov
-    cov_ = (Mat18T::Identity() - K * H) * cov_;
+    cov_ = (Mat18d::Identity() - K * H) * cov_;
     UpdateAndReset();
     return true;
 }
@@ -129,16 +135,16 @@ bool ESKF::ObserveMag(const Mag& magnet) {
 bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, bool update_R) {
     /// 既有旋转，也有平移
     /// 观测状态变量中的p, R，H为6x18，其余为零
-    Eigen::Matrix<double, 6, 18> H = Eigen::Matrix<double, 6, 18>::Zero();
-    H.template block<3, 3>(0, 0) = Mat3T::Identity();  // P部分
-    if (update_R) H.template block<3, 3>(3, 6) = Mat3T::Identity();  // R部分（3.66)
+    Mat6_18d H = Mat6_18d::Zero();
+    H.template block<3, 3>(0, 0) = Mat3d::Identity();  // P部分
+    if (update_R) H.template block<3, 3>(3, 6) = Mat3d::Identity();  // R部分（3.66)
 
     // 卡尔曼增益和更新过程
     Vec6d noise_vec;
     noise_vec << trans_noise, trans_noise, trans_noise, ang_noise, ang_noise, ang_noise;
 
     Mat6d V = noise_vec.asDiagonal();
-    Eigen::Matrix<double, 18, 6> K = cov_ * H.transpose() * (H * cov_ * H.transpose() + V).inverse();
+    Mat18_6d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + V).inverse();
 
     // 更新x和cov
     Vec6d innov = Vec6d::Zero();
@@ -146,7 +152,7 @@ bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, boo
     if (update_R)  innov.template tail<3>() = (R_.inverse() * pose.so3()).log();  // 旋转部分(3.67)
 
     dx_ = K * innov;
-    cov_ = (Mat18T::Identity() - K * H) * cov_;
+    cov_ = (Mat18d::Identity() - K * H) * cov_;
 
     UpdateAndReset();
     return true;
@@ -160,14 +166,14 @@ bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, boo
  * @param init_ba 初始零偏 磁力
  * @param gravity 重力
  */
-void ESKF::SetInitialConditions(ESKF_Options options, const VecT& init_bg, const VecT& init_ba, const VecT& gravity, const double& origin_mag_yaw) {
+void ESKF::SetInitialConditions(ESKF_Options options, const Vec3d& init_bg, const Vec3d& init_ba, const Vec3d& gravity, const double& origin_mag_yaw) {
     BuildNoise(options);
     options_ = options;
     bg_ = init_bg;
     ba_ = init_ba;
     g_ = gravity;
     origin_mag_yaw_ = origin_mag_yaw;
-    cov_ = Mat18T::Identity() * 1e-4;
+    cov_ = Mat18d::Identity() * 1e-4;
 }
 
 void ESKF::BuildNoise(const ESKF_Options& options) {
@@ -189,7 +195,7 @@ void ESKF::BuildNoise(const ESKF_Options& options) {
     odom_noise_.diagonal() << o2, o2, o2;
 
     // 设置磁力计噪声
-    double m2 = 0.2 * 0.2;
+    double m2 = options_.mag_noise_ * options_.mag_noise_;
     mag_noise_.diagonal() << m2, m2, m2;
 
     // 设置GNSS状态
@@ -221,8 +227,8 @@ void ESKF::UpdateAndReset() {
 
 /// 对P阵进行投影，参考式(3.63)
 void ESKF::ProjectCov() {
-    Mat18T J = Mat18T::Identity();
-    J.template block<3, 3>(6, 6) = Mat3T::Identity() - 0.5 * SO3::hat(dx_.template block<3, 1>(6, 0));
+    Mat18d J = Mat18d::Identity();
+    J.template block<3, 3>(6, 6) = Mat3d::Identity() - 0.5 * SO3::hat(dx_.template block<3, 1>(6, 0));
     cov_ = J * cov_ * J.transpose();
 }
 

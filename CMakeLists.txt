@@ -3,6 +3,11 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 11)
 project(pose_fussion)
 
+set(CMAKE_BUILD_TYPE "Release")
+
+# 设置编译器选项
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3")
 
 set(OUT_PUT_PATH ${CMAKE_CURRENT_SOURCE_DIR}/output/)
 set(EXECUTABLE_OUTPUT_PATH ${OUT_PUT_PATH}/bin/)

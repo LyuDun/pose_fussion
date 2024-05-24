@@ -1,6 +1,10 @@
 #ifndef COMMON_EIGEN_TYPES_H
 #define COMMON_EIGEN_TYPES_H
 
+// #define EIGEN_DONT_VECTORIZE
+#define EIGEN_MAX_STATIC_ALIGN_BYTES 0
+#define EIGEN_NO_MALLOC 1
+
 // 引入Eigen头文件与常用类型
 #include <Eigen/Core>
 #include <Eigen/Dense>
@@ -9,47 +13,58 @@
 #include "sophus/se2.hpp"
 #include "sophus/se3.hpp"
 
-using Vec2i = Eigen::Vector2i;
-using Vec3i = Eigen::Vector3i;
-using Vec3b = Eigen::Matrix<char, 3, 1>;
+using Vec2i = Eigen::Matrix<int, 2, 1, Eigen::DontAlign>;
+using Vec3i = Eigen::Matrix<int, 3, 1, Eigen::DontAlign>;
+using Vec3b = Eigen::Matrix<char, 3, 1, Eigen::DontAlign>;
 
-using Vec2d = Eigen::Vector2d;
-using Vec2f = Eigen::Vector2f;
-using Vec3d = Eigen::Vector3d;
-using Vec3f = Eigen::Vector3f;
-using Vec4d = Eigen::Vector4d;
-using Vec4f = Eigen::Vector4f;
-using Vec5d = Eigen::Matrix<double, 5, 1>;
-using Vec5f = Eigen::Matrix<float, 5, 1>;
-using Vec6d = Eigen::Matrix<double, 6, 1>;
-using Vec6f = Eigen::Matrix<float, 6, 1>;
-using Vec9d = Eigen::Matrix<double, 9, 1>;
-using Vec15d = Eigen::Matrix<double, 15, 15>;
-using Vec18d = Eigen::Matrix<double, 18, 1>;
+using Vec2d = Eigen::Matrix<double, 2, 1, Eigen::DontAlign>;
+using Vec2f = Eigen::Matrix<float, 2, 1, Eigen::DontAlign>;
+using Vec3d = Eigen::Matrix<double, 3, 1, Eigen::DontAlign>;
+using Vec3f = Eigen::Matrix<float, 3, 1, Eigen::DontAlign>;
+using Vec4d = Eigen::Matrix<double, 4, 1, Eigen::DontAlign>;
+using Vec4f = Eigen::Matrix<float, 4, 1, Eigen::DontAlign>;
+using Vec5d = Eigen::Matrix<double, 5, 1, Eigen::DontAlign>;
+using Vec5f = Eigen::Matrix<float, 5, 1, Eigen::DontAlign>;
+using Vec6d = Eigen::Matrix<double, 6, 1, Eigen::DontAlign>;
+using Vec6f = Eigen::Matrix<float, 6, 1, Eigen::DontAlign>;
+using Vec9d = Eigen::Matrix<double, 9, 1, Eigen::DontAlign>;
+using Vec15d = Eigen::Matrix<double, 15, 1, Eigen::DontAlign>;
+using Vec18d = Eigen::Matrix<double, 18, 1, Eigen::DontAlign>;
+using Vec18f = Eigen::Matrix<float, 18, 1, Eigen::DontAlign>;
 
-using Mat1d = Eigen::Matrix<double, 1, 1>;
-using Mat2d = Eigen::Matrix<double, 2, 2>;
-using Mat23d = Eigen::Matrix<double, 2, 3>;
-using Mat32d = Eigen::Matrix<double, 3, 2>;
-using Mat3d = Eigen::Matrix3d;
-using Mat3f = Eigen::Matrix3f;
-using Mat4d = Eigen::Matrix4d;
-using Mat4f = Eigen::Matrix4f;
-using Mat5d = Eigen::Matrix<double, 5, 5>;
-using Mat5f = Eigen::Matrix<float, 5, 5>;
-using Mat6d = Eigen::Matrix<double, 6, 6>;
-using Mat6f = Eigen::Matrix<float, 6, 6>;
-using Mat9d = Eigen::Matrix<double, 9, 9>;
-using Mat96d = Eigen::Matrix<double, 9, 6>;
-using Mat15d = Eigen::Matrix<double, 15, 15>;
-using Mat18d = Eigen::Matrix<double, 18, 18>;
+using Mat1d = Eigen::Matrix<double, 1, 1, Eigen::DontAlign>;
+using Mat2d = Eigen::Matrix<double, 2, 2, Eigen::DontAlign>;
+using Mat23d = Eigen::Matrix<double, 2, 3, Eigen::DontAlign>;
+using Mat32d = Eigen::Matrix<double, 3, 2, Eigen::DontAlign>;
+using Mat3d = Eigen::Matrix<double, 3, 3, Eigen::DontAlign>;
+using Mat3f = Eigen::Matrix<float, 3, 3, Eigen::DontAlign>;
+using Mat3_18d = Eigen::Matrix<double, 3, 18, Eigen::DontAlign>;
+using Mat3_18f = Eigen::Matrix<float, 3, 18, Eigen::DontAlign>;
+using Mat4d = Eigen::Matrix<double, 4, 4, Eigen::DontAlign>;
+using Mat4f = Eigen::Matrix<float, 4, 4, Eigen::DontAlign>;
+using Mat5d = Eigen::Matrix<double, 5, 5, Eigen::DontAlign>;
+using Mat5f = Eigen::Matrix<float, 5, 5, Eigen::DontAlign>;
+using Mat6d = Eigen::Matrix<double, 6, 6, Eigen::DontAlign>;
+using Mat6f = Eigen::Matrix<float, 6, 6, Eigen::DontAlign>;
+using Mat6_18d = Eigen::Matrix<double, 6, 18, Eigen::DontAlign>;
+using Mat6_18f = Eigen::Matrix<float, 6, 18, Eigen::DontAlign>;
+using Mat9d = Eigen::Matrix<double, 9, 9, Eigen::DontAlign>;
+using Mat96d = Eigen::Matrix<double, 9, 6, Eigen::DontAlign>;
+using Mat15d = Eigen::Matrix<double, 15, 15, Eigen::DontAlign>;
+using Mat18_3d = Eigen::Matrix<double, 18, 3, Eigen::DontAlign>;
+using Mat18_3f = Eigen::Matrix<float, 18, 3, Eigen::DontAlign>;
+using Mat18_6d = Eigen::Matrix<double, 18, 6, Eigen::DontAlign>;
+using Mat18_6f = Eigen::Matrix<float, 18, 6, Eigen::DontAlign>;
+using Mat18d = Eigen::Matrix<double, 18, 18, Eigen::DontAlign>;
+using Mat18f = Eigen::Matrix<float, 18, 18, Eigen::DontAlign>;
 
-using VecXd = Eigen::Matrix<double, -1, 1>;
-using MatXd = Eigen::Matrix<double, -1, -1>;
-using MatX18d = Eigen::Matrix<double, -1, 18>;
+using VecXd = Eigen::Matrix<double, Eigen::Dynamic, 1, Eigen::DontAlign>;
+using MatXd = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::DontAlign>;
+using MatX18d = Eigen::Matrix<double, Eigen::Dynamic, 18, Eigen::DontAlign>;
+using MatX18f = Eigen::Matrix<float, Eigen::Dynamic, 18, Eigen::DontAlign>;
 
-using Quatd = Eigen::Quaterniond;
-using Quatf = Eigen::Quaternionf;
+using Quatd = Eigen::Quaternion<double, Eigen::DontAlign>;
+using Quatf = Eigen::Quaternion<float, Eigen::DontAlign>;
 
 const Mat3d Eye3d = Mat3d::Identity();
 const Mat3f Eye3f = Mat3f::Identity();
@@ -57,12 +72,14 @@ const Vec3d Zero3d(0, 0, 0);
 const Vec3f Zero3f(0, 0, 0);
 
 // pose represented as sophus structs
-using SE2 = Sophus::SE2d;
-using SE2f = Sophus::SE2f;
-using SO2 = Sophus::SO2d;
-using SE3 = Sophus::SE3d;
-using SE3f = Sophus::SE3f;
-using SO3 = Sophus::SO3d;
+using SE2 = Sophus::SE2<double, Eigen::DontAlign>;
+using SE2f = Sophus::SE2<float, Eigen::DontAlign>;
+using SO2 = Sophus::SO2<double, Eigen::DontAlign>;
+using SO2f = Sophus::SO2<float, Eigen::DontAlign>;
+using SE3 = Sophus::SE3<double, Eigen::DontAlign>;
+using SE3f = Sophus::SE3<float, Eigen::DontAlign>;
+using SO3 = Sophus::SO3<double, Eigen::DontAlign>;
+using SO3f = Sophus::SO3<float, Eigen::DontAlign>;
 
 using IdType = unsigned long;
 

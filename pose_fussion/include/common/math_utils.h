@@ -8,6 +8,7 @@
 // #include <map>
 // #include <numeric>
 // #include <opencv2/core.hpp>
+#include <deque>
 #include "eigen_types.h"
 
 /// 常用的数学函数
@@ -34,7 +35,7 @@ constexpr double G_m_s2 = 9.81;            // 重力大小
 
 // #define WRAP_TO_PI(phi)   fmod((phi + M_PI), M_2PI) - M_PI
 
-#define WRAP_TO_PI(phi) static_cast<float>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
+#define WRAP_TO_PI(phi) static_cast<double>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
 
 #ifndef DEG2RAD
 #define DEG2RAD(angle) ((angle * M_PI) / 180)
@@ -130,6 +131,37 @@ void ComputeMedian(const C& data, D& median, Getter&& getter) {
     median = d[n];
 }
 
+template <typename T>
+struct MovingAverageFilter {
+    int window_size;        // 滑动窗口大小
+    std::deque<T> window;  // 滑动窗口
+
+    T filter(const T& new_value) {
+        window.push_back(new_value);
+        if ((!window.empty()) && window.size() > window_size) {
+            window.pop_front();
+        }
+
+        T sum = T::Zero();
+        for (const auto& value : window) {
+            sum += value;
+        }
+        return sum / window.size();
+    }
+};
+
+template <typename T>
+struct LowPassFilter {
+    double alpha;  // 滤波器系数
+    T old_value;   // 上一次滤波后的数值
+
+    T filter(const T& new_value) {
+        T filteredValue = alpha * new_value + (1 - alpha) * old_value;
+        old_value       = filteredValue;
+        return filteredValue;
+    }
+};
+
 // template <typename S>
 // bool FitPlane(std::vector<Eigen::Matrix<S, 3, 1>>& data, Eigen::Matrix<S, 4, 1>& plane_coeffs, double eps = 1e-2) {
 //     if (data.size() < 3) {
@@ -212,16 +244,16 @@ inline void KeepAngleInPI(double& angle) {
 
 // bilinear interpolation
 // template <typename T>
-// inline float GetPixelValue(const cv::Mat& img, float x, float y) {
+// inline double GetPixelValue(const cv::Mat& img, double x, double y) {
 //     // boundary check
 //     if (x < 0) x = 0;
 //     if (y < 0) y = 0;
 //     if (x >= img.cols) x = img.cols - 1;
 //     if (y >= img.rows) y = img.rows - 1;
 //     const T* data = &img.at<T>(floor(y), floor(x));
-//     float xx = x - floor(x);
-//     float yy = y - floor(y);
-//     return float((1 - xx) * (1 - yy) * data[0] + xx * (1 - yy) * data[1] + (1 - xx) * yy * data[img.step / sizeof(T)] +
+//     double xx = x - floor(x);
+//     double yy = y - floor(y);
+//     return double((1 - xx) * (1 - yy) * data[0] + xx * (1 - yy) * data[1] + (1 - xx) * yy * data[img.step / sizeof(T)] +
 //                  xx * yy * data[img.step / sizeof(T) + 1]);
 // }
 
@@ -444,8 +476,8 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  * @param new_mean 合并后均值
 //  * @param new_var2 合并后方差
 //  */
-// inline void HistoryMeanAndVar(size_t hist_n, float hist_mean, float hist_var2, size_t curr_n, float curr_mean,
-//                               float curr_var2, float& new_mean, float& new_var2) {
+// inline void HistoryMeanAndVar(size_t hist_n, double hist_mean, double hist_var2, size_t curr_n, double curr_mean,
+//                               double curr_var2, double& new_mean, double& new_var2) {
 //     new_mean = (hist_n * hist_mean + curr_n * curr_mean) / (hist_n + curr_n);
 //     new_var2 = (hist_n * (hist_var2 + (new_mean - hist_mean) * (new_mean - hist_mean)) +
 //                 curr_n * (curr_var2 + (new_mean - curr_mean) * (new_mean - curr_mean))) /
@@ -470,7 +502,7 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //  */
 // template <typename T, typename C, typename FT, typename FP>
 // inline bool PoseInterp(double query_time, C&& data, FT&& take_time_func, FP&& take_pose_func, SE3& result,
-//                        T& best_match, float time_th = 0.5) {
+//                        T& best_match, double time_th = 0.5) {
 //     if (data.empty()) {
 //         // LOG(INFO) << "cannot interp because data is empty. ";
 //         std::cout << "cannot interp because data is empty. " << std::endl;

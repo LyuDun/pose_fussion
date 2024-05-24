@@ -69,7 +69,6 @@ bool StaticIMUInit::AddIMUMag(const IMU& imu, const Mag& magnet) {
         // 记录初始静止时间
         init_start_time_ = imu.timestamp_;
     }
-
     // 记入初始化队列
     init_imu_deque_.push_back(imu);
     init_mag_deque_.push_back(magnet);
@@ -78,6 +77,7 @@ bool StaticIMUInit::AddIMUMag(const IMU& imu, const Mag& magnet) {
     if (init_time > options_.init_time_seconds_) {
         // 尝试初始化逻辑
         TryInit();
+        std::cout << "TryInit init_imu_deque_ size:" << init_imu_deque_.size() << std::endl;
     }
 
     // 维持初始化队列长度
@@ -94,12 +94,11 @@ bool StaticIMUInit::TryInit() {
     if (init_imu_deque_.size() < 10) {
         return false;
     }
-
     // 计算均值和方差
     Vec3d mean_gyro, mean_acce, mean_mag;
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_gyro, cov_gyro_, [](const IMU& imu) { return imu.gyro_; });
     math::ComputeMeanAndCovDiag(init_imu_deque_, mean_acce, cov_acce_, [this](const IMU& imu) { return imu.acce_; });
-    math::ComputeMeanAndCovDiag(init_mag_deque_, mean_mag, cov_mag_, [this](const Mag& magnet) { return magnet.mag_; });
+    math::ComputeMeanAndCovDiag(init_mag_deque_, mean_mag, cov_mag_, [this](const Mag& magnet) { return magnet.mag_.normalized(); });
 
     // 以acce均值为方向，取9.8长度为重力
     std::cout << "mean acce: " << mean_acce.transpose() << std::endl;
