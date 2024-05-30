@@ -17,9 +17,6 @@ struct ESKF_Options {
 
     /// 里程计参数
     double odom_var_ = 0.5;
-    double odom_span_ = 0.1;        // 里程计测量间隔
-    double wheel_radius_ = 0.155;   // 轮子半径
-    double circle_pulse_ = 1024.0;  // 编码器每圈脉冲数
 
     /// RTK 观测参数
     double gnss_pos_noise_    = 0.2;                                // GNSS位置噪声
@@ -35,13 +32,14 @@ struct ESKF_Options {
 };
 
 struct StaticIMUInitOptions {
-    StaticIMUInitOptions() = default;
-    double init_time_seconds_ = 5.0;     // 静止时间
-    int init_queue_max_size_ = 500;  // 初始化IMU队列最大长度
-    int static_odom_pulse_ = 5;           // 静止时轮速计输出噪声
-    double max_static_gyro_var = 0.5;     // 静态下陀螺测量方差
-    double max_static_acce_var = 0.05;    // 静态下加计测量方差
-    double gravity_norm_ = 9.81;          // 重力大小
+    StaticIMUInitOptions()     = default;
+    double init_time_seconds_  = 5.0;             // 静止时间
+    int init_queue_max_size_   = 500;             // 初始化IMU队列最大长度
+    int static_odom_v_         = 0.05;            // 静止时vx
+    int static_odom_vw_        = 0.05;            // 静止时vw
+    double max_static_gyro_var = 0.5;             // 静态下陀螺测量方差
+    double max_static_acce_var = 0.05;            // 静态下加计测量方差
+    double gravity_norm_       = 9.81;            // 重力大小
     bool use_speed_for_static_checking_ = false;  // 是否使用odom来判断车辆静止（部分数据集没有odom选项）
 };
 

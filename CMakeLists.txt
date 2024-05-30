@@ -27,6 +27,7 @@ file(GLOB_RECURSE TEST_FILE_SRCS
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_file.cpp",
 )
 file(GLOB_RECURSE TEST_IO_SRCS 
@@ -34,6 +35,7 @@ file(GLOB_RECURSE TEST_IO_SRCS
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp",
     "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_io.cpp",
 )
 

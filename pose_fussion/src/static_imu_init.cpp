@@ -42,7 +42,7 @@ bool StaticIMUInit::AddOdom(const Odom& odom) {
         return true;
     }
 
-    if (odom.left_pulse_ < options_.static_odom_pulse_ && odom.right_pulse_ < options_.static_odom_pulse_) {
+    if (odom.vx_ < options_.static_odom_v_ && odom.vw_ < options_.static_odom_vw_) {
         is_static_ = true;
     } else {
         is_static_ = false;

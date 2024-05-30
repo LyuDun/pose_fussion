@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-double global_x, global_y, global_z, global_roll, global_pitch, global_yaw = 0.0;
+double global_x, global_y, global_z, global_roll, global_pitch, global_yaw, global_vx, global_vw = 0.0;
 
 pose_fusion::IMU global_imu;
 pose_fusion::Mag global_mag;
@@ -41,10 +41,10 @@ extern void PoseFussion_GNSSProcess(void *obj, double timestamp, int type, doubl
     global_gnss.lat_lon_alt_ = {lat, lon, alt};
     static_cast<pose_fusion::PoseFussion *>(obj)->GNSSProcess(global_gnss);
 }
-extern void PoseFussion_OdomProcess(void *obj, double timestamp, double left_pulse, double right_pulse) {
-    global_odom.timestamp_   = timestamp;
-    global_odom.left_pulse_  = left_pulse;
-    global_odom.right_pulse_ = right_pulse;
+extern void PoseFussion_OdomProcess(void *obj, double timestamp, double vx, double vw) {
+    global_odom.timestamp_ = timestamp;
+    global_odom.vx_        = vx;
+    global_odom.vw_        = vw;
     static_cast<pose_fusion::PoseFussion *>(obj)->OdomProcess(global_odom);
 }
 extern void PoseFussion_MagProcess(void *obj, double timestamp, double mx, double my, double mz) {
@@ -73,6 +73,11 @@ extern void PoseFussion_GetPoseRotation(void *obj, double *x, double *y, double 
     *roll  = global_roll;
     *pitch = global_pitch;
     *yaw   = global_yaw;
+}
+extern void PoseFussion_GetVelocity(void *obj, double *vx, double *vw) {
+    static_cast<pose_fusion::PoseFussion *>(obj)->GetVelocity(global_vx, global_vw);
+    *vx = global_vx;
+    *vw = global_vw;
 }
 
 #ifdef __cplusplus
