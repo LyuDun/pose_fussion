@@ -98,4 +98,7 @@ void PoseFussion::GetPose(double &x, double &y, double &z) {
 void PoseFussion::GetRotation(double &roll, double &pitch, double &yaw) {
     state_.GetRollPitchYaw(roll, pitch, yaw);
 }
+void PoseFussion::GetVelocity(double &vx, double &vw) {
+    state_.GetVelocity(vx, vw);
+}
 }  // namespace pose_fusion

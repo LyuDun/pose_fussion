@@ -60,6 +60,11 @@ struct NavState {
         yaw   = R_.angleZ();
     }
 
+    void GetVelocity(double& vx, double& vw) {
+        vx = p_(0, 0);
+        vw = p_(2, 0);
+    }
+
     friend std::ostream& operator<<(std::ostream& os, const NavState<T>& s) {
         os << "p: " << s.p_.transpose() << ", v: " << s.v_.transpose()
            << ", q: " << s.R_.unit_quaternion().coeffs().transpose() << ", bg: " << s.bg_.transpose()

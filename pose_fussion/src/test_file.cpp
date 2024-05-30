@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
 
 
     int gnss_type;
-    double time, gx, gy, gz, ax, ay, az, mx, my, mz, wl, wr, lat, lon, alt = 0.0;
+    double time, gx, gy, gz, ax, ay, az, mx, my, mz, odom_vx, odom_vw, lat, lon, alt = 0.0;
 
     bool get_first_mag = false;
     bool get_first_imu = false;
@@ -53,8 +53,8 @@ int main(int argc, char** argv) {
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
 	            std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
             } else if (data_type == "ODOM") {
-                ss >> time >> wl >> wr;
-                PoseFussion_OdomProcess(pose_fussion_ptr, time, wl, wr);
+                ss >> time >> odom_vx >> odom_vw;
+                PoseFussion_OdomProcess(pose_fussion_ptr, time, odom_vx, odom_vw);
             } else if (data_type == "GNSS") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> gnss_type >> lat >> lon >> alt;
@@ -84,9 +84,10 @@ int main(int argc, char** argv) {
             }
         }
         
-        double x, y, z, roll, pitch, yaw = 0.0;
+        double x, y, z, roll, pitch, yaw, vx, vw = 0.0;
         PoseFussion_GetPoseRotation(pose_fussion_ptr, &x, &y, &z, &roll, &pitch, &yaw);
-        fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << std::endl;
+        PoseFussion_GetVelocity(pose_fussion_ptr, &vx, &vw);
+        fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << " " << vx << " " << vw << std::endl;
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;

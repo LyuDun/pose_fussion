@@ -22,6 +22,7 @@ class PoseFussion {
     }
     void GetPose(double &x, double &y, double &z);
     void GetRotation(double &roll, double &pitch, double &yaw);
+    void GetVelocity(double &vx, double &vw);
 
 private:
     // 初始化器
