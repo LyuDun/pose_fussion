@@ -19,6 +19,9 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
+    if (use_odom_ && is_static_) {
+        return;
+    }
     Vec3d filtered_imu_acc = acc_moving_average_filter_.filter(imu.acce_);
     IMU filtered_imu = imu;
     filtered_imu.acce_ = filtered_imu_acc;
@@ -60,6 +63,10 @@ void PoseFussion::OdomProcess(const Odom& odom) {
     // Odom 处理函数，本章Odom只给初始化使用
     imu_init.AddOdom(odom);
     if (use_odom_ && imu_inited && gnss_inited) {
+        if (odom.vx_ <= 0.02 && odom.vw_ <= 0.02)
+            is_static_ = true;
+        else
+            is_static_ = false;
         eskf.ObserveWheelSpeed(odom);
     }
 }

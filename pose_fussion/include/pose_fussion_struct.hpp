@@ -35,8 +35,8 @@ struct StaticIMUInitOptions {
     StaticIMUInitOptions()     = default;
     double init_time_seconds_  = 5.0;             // 静止时间
     int init_queue_max_size_   = 500;             // 初始化IMU队列最大长度
-    int static_odom_v_         = 0.05;            // 静止时vx
-    int static_odom_vw_        = 0.05;            // 静止时vw
+    int static_odom_v_         = 0.02;            // 静止时vx
+    int static_odom_vw_        = 0.02;            // 静止时vw
     double max_static_gyro_var = 0.5;             // 静态下陀螺测量方差
     double max_static_acce_var = 0.05;            // 静态下加计测量方差
     double gravity_norm_       = 9.81;            // 重力大小
