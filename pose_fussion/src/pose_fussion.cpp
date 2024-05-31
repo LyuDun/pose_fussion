@@ -19,12 +19,14 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
-    if (use_odom_ && is_static_) {
-        return;
-    }
+    // imu滤波
     Vec3d filtered_imu_acc = acc_moving_average_filter_.filter(imu.acce_);
     IMU filtered_imu = imu;
     filtered_imu.acce_ = filtered_imu_acc;
+    // odom静止不使用imu
+    if (use_odom_ && is_static_) {
+        return;
+    }
     /// GNSS 也接收到之后，再开始进行预测
     eskf.Predict(filtered_imu);
 
