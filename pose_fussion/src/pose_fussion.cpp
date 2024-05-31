@@ -62,7 +62,7 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
 void PoseFussion::OdomProcess(const Odom& odom) {
     // Odom 处理函数，本章Odom只给初始化使用
     imu_init.AddOdom(odom);
-    if (use_odom_ && imu_inited && gnss_inited) {
+    if (use_odom_ && imu_inited) {
         if (odom.vx_ <= 0.02 && odom.vw_ <= 0.02)
             is_static_ = true;
         else
