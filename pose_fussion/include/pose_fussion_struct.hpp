@@ -16,7 +16,7 @@ struct ESKF_Options {
     double bias_mag_var_  = 1e-3;  // 磁力计零偏游走标准差
 
     /// 里程计参数
-    double odom_var_ = 0.25;
+    double odom_var_ = 0.4;
 
     /// RTK 观测参数
     double gnss_pos_noise_    = 0.2;                                // GNSS位置噪声
