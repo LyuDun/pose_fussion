@@ -62,8 +62,7 @@ bool ESKF::ObserveWheelSpeed(const Odom& odom) {
     Mat18_3d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + odom_noise_).inverse();
 
     // velocity
-    Vec3d vel_odom(odom.vx_, 0.0, odom.vw_);
-    Vec3d vel_world = R_ * vel_odom;
+    Vec3d vel_world = R_ * odom.velocity_;
 
     dx_ = K * (vel_world - v_);
 

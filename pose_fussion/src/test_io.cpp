@@ -38,8 +38,8 @@ struct SensorData {
     float lon;
     float alt;
     float odom_timestamp;
-    float left_pulse;
-    float right_pulse;
+    float vx;
+    float vw;
     uint8_t xor_data;
 };
 #pragma pack()
@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
                             sensor_data.gnss_type, sensor_data.lat, sensor_data.lon, sensor_data.alt);
                     }
                     if (sensor_data.update_type & odom_type) {
-                        printf("update odom time:%.4f lp:%.4f rp:%.4f\n", sensor_data.odom_timestamp, sensor_data.left_pulse, sensor_data.right_pulse);
+                        printf("update odom time:%.4f vx:%.4f vw:%.4f\n", sensor_data.odom_timestamp, sensor_data.vx, sensor_data.vw);
                     }
 
 
@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
                                 pose_fusion_act.GNSSProcess(pose_fusion::GNSS(sensor_data.gnss_timestamp, 
                                     sensor_data.gnss_type, Vec3d(sensor_data.lat, sensor_data.lon, sensor_data.alt)));
                             } else if (sensor_data.update_type & odom_type) {
-                                pose_fusion_act.OdomProcess(pose_fusion::Odom(sensor_data.odom_timestamp, sensor_data.left_pulse, sensor_data.right_pulse));
+                                pose_fusion_act.OdomProcess(pose_fusion::Odom(sensor_data.odom_timestamp, Vec3d(sensor_data.vx, 0.0, sensor_data.vw)));
                             }
                         } else {
                             pose_fusion_act.InitProcess(pose_fusion::IMU(sensor_data.imu_timestamp, 

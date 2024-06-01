@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
 
     void* pose_fussion_ptr = PoseFussion_Create();
 
-    std::ifstream fin("../../data/5.2.txt");
-    std::ofstream fout("../../data/5.2out.txt");
+    std::ifstream fin("../../data/6-1-2.txt");
+    std::ofstream fout("../../data/6-1-2out.txt");
 
     if (!fin) {
         std::cout << "未能找到文件" << std::endl;
@@ -51,8 +51,8 @@ int main(int argc, char** argv) {
                 PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
-            } else if (data_type == "ODOM") {
+	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
+            } else if (data_type == "ODOM" || data_type == "Odom") {
                 ss >> time >> odom_vx >> odom_vw;
                 PoseFussion_OdomProcess(pose_fussion_ptr, time, odom_vx, odom_vw);
             } else if (data_type == "GNSS") {
@@ -61,14 +61,14 @@ int main(int argc, char** argv) {
                 PoseFussion_GNSSProcess(pose_fussion_ptr, time, gnss_type, lat, lon, alt);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
+	            // std::cout << "GNSSProcess 毫秒:" << duration_millsecond  << " " << gnss_type << " " << lat << " "  << lon << " "  << alt << " "  << std::endl;
             } else if (data_type == "MAG") {
                 auto beforeTime = std::chrono::steady_clock::now();
                 ss >> time >> mx >> my >> mz;
                 PoseFussion_MagProcess(pose_fussion_ptr, time, mx, my, mz);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
-	            std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
+	            // std::cout << "MagProcess 毫秒:" << duration_millsecond << std::endl;
             }
         } else {
             if (data_type == "IMU") {
@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        // printf("x:%.3f y:%.3f yaw:%.3f\n", x, y, yaw);
+        printf("x:%.3f y:%.3f yaw:%.3f vx:%.3f vw:%.3f\n", x, y, yaw, vx, vw);
     }
 
     if (fout.is_open()) fout.close();
