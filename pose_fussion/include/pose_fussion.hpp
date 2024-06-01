@@ -30,7 +30,7 @@ private:
     pose_fusion::ESKF eskf;
     bool use_odom_      = true;
     bool use_gnss_      = false;
-    bool use_mag_       = true;
+    bool use_mag_       = false;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
