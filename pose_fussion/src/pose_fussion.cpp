@@ -3,6 +3,7 @@
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
     gnss_moving_average_filter_.window_size = gnss_filter_window_size_;
+    odom_moving_average_filter_.window_size = 10;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -26,7 +27,8 @@ void PoseFussion::IMUProcess(const IMU& imu) {
 
     // odom静止时imu传入零值
     if (use_odom_ && is_static_) {
-        //
+        IMU zero_imu(imu.timestamp_, Vec3d::Zero(), Vec3d(0, 0, 9.81));
+        eskf.Predict(zero_imu);
     } else {
         eskf.Predict(filtered_imu);
     }
@@ -65,21 +67,20 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
 void PoseFussion::OdomProcess(const Odom& odom) {
     // Odom 处理函数，本章Odom只给初始化使用
     if (!imu_inited) imu_init.AddOdom(odom);
+    if (!use_odom_) return;
 
     // 滤波
     Vec3d filtered_odom_velocity = odom_moving_average_filter_.filter(odom.velocity_);
     Odom filtered_odom           = odom;
     filtered_odom.velocity_      = filtered_odom_velocity;
 
-    if (use_odom_ && imu_inited) {
-        if (filtered_odom.velocity_.x() <= 0.02 && filtered_odom.velocity_.z() <= 0.02) {
-            is_static_ = true;
-            // printf("is static odomvx:%.3f odom_vw:%.3f\n", filtered_odom.velocity_.x(), filtered_odom.velocity_.z());
-        } else {
-            is_static_ = false;
-        }
-        eskf.ObserveWheelSpeed(filtered_odom);
+    if (fabs(filtered_odom.velocity_.x()) <= 0.05 && fabs(filtered_odom.velocity_.z()) <= 0.05) {
+        is_static_ = true;
+        // printf("is static odomvx:%.3f odom_vw:%.3f\n", filtered_odom.velocity_.x(), filtered_odom.velocity_.z());
+    } else {
+        is_static_ = false;
     }
+    eskf.ObserveWheelSpeed(filtered_odom);
 }
 void PoseFussion::MagProcess(const Mag& magnet) {
     if (!use_mag_) {

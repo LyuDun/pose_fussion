@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
 
     void* pose_fussion_ptr = PoseFussion_Create();
 
-    std::ifstream fin("../../data/6-1-2.txt");
-    std::ofstream fout("../../data/6-1-2out.txt");
+    std::ifstream fin("../../data/6-1-5.txt");
+    std::ofstream fout("../../data/6-1-5out.txt");
 
     if (!fin) {
         std::cout << "未能找到文件" << std::endl;
@@ -48,12 +48,15 @@ int main(int argc, char** argv) {
             if (data_type == "IMU") {
                 ss >> time >> gx >> gy >> gz >> ax >> ay >> az;
                 auto beforeTime = std::chrono::steady_clock::now();
-                PoseFussion_IMUProcess(pose_fussion_ptr, time, DEG2RAD(gx), DEG2RAD(gy), DEG2RAD(gz), ax, ay, az);
+                PoseFussion_IMUProcess(pose_fussion_ptr, time, gx, gy, gz, ax, ay, az);
                 auto afterTime = std::chrono::steady_clock::now();
                 double duration_millsecond = std::chrono::duration<double, std::milli>(afterTime - beforeTime).count();
 	            // std::cout  << "IMUProcess 毫秒:" << duration_millsecond << std::endl;
             } else if (data_type == "ODOM" || data_type == "Odom") {
                 ss >> time >> odom_vx >> odom_vw;
+                if (odom_vx > 0.5) {
+                    std::cout << "odom vx:" << odom_vx << " odom_vw:" << odom_vw << std::endl;
+                }
                 PoseFussion_OdomProcess(pose_fussion_ptr, time, odom_vx, odom_vw);
             } else if (data_type == "GNSS") {
                 auto beforeTime = std::chrono::steady_clock::now();

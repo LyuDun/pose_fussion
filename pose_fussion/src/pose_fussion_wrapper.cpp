@@ -42,6 +42,7 @@ extern void PoseFussion_GNSSProcess(void *obj, double timestamp, int type, doubl
     static_cast<pose_fusion::PoseFussion *>(obj)->GNSSProcess(global_gnss);
 }
 extern void PoseFussion_OdomProcess(void *obj, double timestamp, double vx, double vw) {
+    if (fabs(vx) > 1.0 || fabs(vw) > 1.5) return;
     global_odom.timestamp_ = timestamp;
     global_odom.velocity_  = {vx, 0.0, vw};
     static_cast<pose_fusion::PoseFussion *>(obj)->OdomProcess(global_odom);

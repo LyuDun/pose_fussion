@@ -8,15 +8,15 @@ struct ESKF_Options {
     /// IMU 测量与零偏参数
     double imu_dt_ = 0.03;  // IMU测量间隔
     // NOTE IMU噪声项都为离散时间，不需要再乘dt，可以由初始化器指定IMU噪声
-    double gyro_var_ = 1e-3;       // 陀螺测量标准差
-    double acce_var_ = 1e-2;       // 加计测量标准差
+    double gyro_var_ = 1e-1;       // 陀螺测量标准差
+    double acce_var_ = 1e-3;       // 加计测量标准差
     double mag_var_  = 1e-2;       // 磁力计测量标准差
     double bias_gyro_var_ = 1e-6;  // 陀螺零偏游走标准差
     double bias_acce_var_ = 1e-4;  // 加计零偏游走标准差
     double bias_mag_var_  = 1e-3;  // 磁力计零偏游走标准差
 
     /// 里程计参数
-    double odom_var_ = 0.35;
+    double odom_var_ = 0.25;
 
     /// RTK 观测参数
     double gnss_pos_noise_    = 0.2;                                // GNSS位置噪声
@@ -35,8 +35,8 @@ struct StaticIMUInitOptions {
     StaticIMUInitOptions()     = default;
     double init_time_seconds_  = 5.0;             // 静止时间
     int init_queue_max_size_   = 500;             // 初始化IMU队列最大长度
-    int static_odom_v_         = 0.02;            // 静止时vx
-    int static_odom_vw_        = 0.02;            // 静止时vw
+    int static_odom_v_         = 0.05;            // 静止时vx
+    int static_odom_vw_        = 0.05;            // 静止时vw
     double max_static_gyro_var = 0.5;             // 静态下陀螺测量方差
     double max_static_acce_var = 0.05;            // 静态下加计测量方差
     double gravity_norm_       = 9.81;            // 重力大小

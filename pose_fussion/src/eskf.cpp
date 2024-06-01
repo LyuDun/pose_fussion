@@ -13,7 +13,7 @@ bool ESKF::Predict(const IMU& imu) {
     if (dt > (5 * options_.imu_dt_) || dt < 0) {
         // 时间间隔不对，可能是第一个IMU数据，没有历史信息
         // LOG(INFO) << "skip this imu because dt_ = " << dt;
-        std::cout << "skip this imu because dt_ = " << dt << std::endl;
+        std::cout << "skip this imu because dt_ = " << dt  << " imut:" << imu.timestamp_ << std::endl;
         current_time_ = imu.timestamp_;
         return false;
     }
