@@ -61,8 +61,8 @@ struct NavState {
     }
 
     void GetVelocity(double& vx, double& vw) {
-        vx = p_(0, 0);
-        vw = p_(2, 0);
+        vx = v_(0, 0);
+        vw = v_(2, 0);
     }
 
     friend std::ostream& operator<<(std::ostream& os, const NavState<T>& s) {

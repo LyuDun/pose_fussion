@@ -2,9 +2,8 @@
 
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
-    acc_moving_average_filter_.window_size  = acc_filter_window_size_;
     gnss_moving_average_filter_.window_size = gnss_filter_window_size_;
-    mag_moving_average_filter_.window_size  = mag_filter_window_size_;
+    odom_moving_average_filter_.window_size = 10;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -19,11 +18,20 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         /// 等待有效的RTK数据
         return;
     }
-    Vec3d filtered_imu_acc = acc_moving_average_filter_.filter(imu.acce_);
-    IMU filtered_imu = imu;
-    filtered_imu.acce_ = filtered_imu_acc;
-    /// GNSS 也接收到之后，再开始进行预测
-    eskf.Predict(filtered_imu);
+    // imu滤波
+    Vec3d filtered_imu_acc  = acc_moving_average_filter_.filter(imu.acce_);
+    Vec3d filtered_imu_gyro = gyro_moving_average_filter_.filter(imu.gyro_);
+    IMU filtered_imu        = imu;
+    filtered_imu.acce_      = filtered_imu_acc;
+    filtered_imu.gyro_      = filtered_imu_gyro;
+
+    // odom静止时imu传入零值
+    if (use_odom_ && is_static_) {
+        IMU zero_imu(imu.timestamp_, Vec3d::Zero(), Vec3d(0, 0, 9.81));
+        eskf.Predict(zero_imu);
+    } else {
+        eskf.Predict(filtered_imu);
+    }
 
     /// predict就会更新ESKF，所以此时就可以发送数据
     state_ = eskf.GetNominalState();
@@ -58,10 +66,21 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
 }
 void PoseFussion::OdomProcess(const Odom& odom) {
     // Odom 处理函数，本章Odom只给初始化使用
-    imu_init.AddOdom(odom);
-    if (use_odom_ && imu_inited && gnss_inited) {
-        eskf.ObserveWheelSpeed(odom);
+    if (!imu_inited) imu_init.AddOdom(odom);
+    if (!use_odom_) return;
+
+    // 滤波
+    Vec3d filtered_odom_velocity = odom_moving_average_filter_.filter(odom.velocity_);
+    Odom filtered_odom           = odom;
+    filtered_odom.velocity_      = filtered_odom_velocity;
+
+    if (fabs(filtered_odom.velocity_.x()) <= 0.05 && fabs(filtered_odom.velocity_.z()) <= 0.05) {
+        is_static_ = true;
+        // printf("is static odomvx:%.3f odom_vw:%.3f\n", filtered_odom.velocity_.x(), filtered_odom.velocity_.z());
+    } else {
+        is_static_ = false;
     }
+    eskf.ObserveWheelSpeed(filtered_odom);
 }
 void PoseFussion::MagProcess(const Mag& magnet) {
     if (!use_mag_) {
@@ -85,7 +104,7 @@ void PoseFussion::InitProcess(const IMU& imu, const Mag& magnet) {
         // 读取初始零偏，设置ESKF
         ESKF_Options options;
         // 噪声由初始化器估计
-        options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
+        // options.gyro_var_ = sqrt(imu_init.GetCovGyro()[0]);
         options.acce_var_ = sqrt(imu_init.GetCovAcce()[0]);
         eskf.SetInitialConditions(options, imu_init.GetInitBg(), imu_init.GetInitBa(), imu_init.GetGravity(), imu_init.GetOriginMagYaw());
         imu_inited = true;

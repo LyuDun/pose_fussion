@@ -133,7 +133,7 @@ void ComputeMedian(const C& data, D& median, Getter&& getter) {
 
 template <typename T>
 struct MovingAverageFilter {
-    int window_size;        // 滑动窗口大小
+    int window_size = 5;    // 滑动窗口大小
     std::deque<T> window;  // 滑动窗口
 
     T filter(const T& new_value) {

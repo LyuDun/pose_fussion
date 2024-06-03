@@ -7,11 +7,10 @@ namespace pose_fusion {
 
 struct Odom {
     Odom() {}
-    Odom(double timestamp, double vx, double vw) : timestamp_(timestamp), vx_(vx), vw_(vw) {}
+    Odom(double timestamp, Vec3d velocity) : timestamp_(timestamp), velocity_(velocity) {}
 
     double timestamp_ = 0.0;
-    double vx_ = 0.0;
-    double vw_ = 0.0;
+    Vec3d  velocity_;
 };
 
 }  // namespace pose_fusion

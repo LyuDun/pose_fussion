@@ -28,28 +28,29 @@ private:
     // 初始化器
     pose_fusion::StaticIMUInit imu_init;  // 使用默认配置
     pose_fusion::ESKF eskf;
-    bool use_odom_      = false;
-    bool use_gnss_      = true;
-    bool use_mag_       = true;
+    bool use_odom_      = true;
+    bool use_gnss_      = false;
+    bool use_mag_       = false;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
     Vec3d origin        = Vec3d::Zero();
-    Vec2d antenna_pos   = Vec2d(-0.05, -0.02);  // 安装位置
+    Vec2d antenna_pos   = Vec2d(-0.06, 0.15);  // 安装位置
     double antenna_angle= 0.0;
+    bool is_static_     = false;
 
     // 融合状态
     NavStatef state_;
 
     // 低通滤波器
-    math::LowPassFilter<Vec3d> low_pass_filter_;
+    // math::LowPassFilter<Vec3d> low_pass_filter_;
     // 滑动均值滤波器
-    int acc_filter_window_size_ = 10;
     math::MovingAverageFilter<Vec3d> acc_moving_average_filter_;
+    math::MovingAverageFilter<Vec3d> gyro_moving_average_filter_;
     int gnss_filter_window_size_ = 3;
     math::MovingAverageFilter<Vec3d> gnss_moving_average_filter_;
-    int mag_filter_window_size_ = 10;
     math::MovingAverageFilter<Vec3d> mag_moving_average_filter_;
+    math::MovingAverageFilter<Vec3d> odom_moving_average_filter_;
 };
 
 }  // namespace pose_fusion
