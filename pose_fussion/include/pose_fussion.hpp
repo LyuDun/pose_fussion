@@ -51,6 +51,7 @@ private:
     math::MovingAverageFilter<Vec3d> gnss_moving_average_filter_;
     math::MovingAverageFilter<Vec3d> mag_moving_average_filter_;
     math::MovingAverageFilter<Vec3d> odom_moving_average_filter_;
+    int odom_filter_window_size_ = 20;
 };
 
 }  // namespace pose_fusion

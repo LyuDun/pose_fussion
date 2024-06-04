@@ -3,7 +3,7 @@
 namespace pose_fusion {
 PoseFussion::PoseFussion(/* args */) {
     gnss_moving_average_filter_.window_size = gnss_filter_window_size_;
-    odom_moving_average_filter_.window_size = 10;
+    odom_moving_average_filter_.window_size = odom_filter_window_size_;
 }
 PoseFussion::~PoseFussion() {
     //
@@ -19,19 +19,20 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         return;
     }
     // imu滤波
-    Vec3d filtered_imu_acc  = acc_moving_average_filter_.filter(imu.acce_);
-    Vec3d filtered_imu_gyro = gyro_moving_average_filter_.filter(imu.gyro_);
-    IMU filtered_imu        = imu;
-    filtered_imu.acce_      = filtered_imu_acc;
-    filtered_imu.gyro_      = filtered_imu_gyro;
+    // Vec3d filtered_imu_acc  = acc_moving_average_filter_.filter(imu.acce_);
+    // Vec3d filtered_imu_gyro = gyro_moving_average_filter_.filter(imu.gyro_);
+    // IMU filtered_imu        = imu;
+    // filtered_imu.acce_      = filtered_imu_acc;
+    // filtered_imu.gyro_      = filtered_imu_gyro;
 
     // odom静止时imu传入零值
-    if (use_odom_ && is_static_) {
-        IMU zero_imu(imu.timestamp_, Vec3d::Zero(), Vec3d(0, 0, 9.81));
-        eskf.Predict(zero_imu);
-    } else {
-        eskf.Predict(filtered_imu);
-    }
+    // if (use_odom_ && is_static_) {
+    //     IMU zero_imu(imu.timestamp_, Vec3d::Zero(), Vec3d(0, 0, 9.81));
+    //     eskf.Predict(zero_imu);
+    // } else {
+    //     eskf.Predict(filtered_imu);
+    // }
+    eskf.Predict(imu);
 
     /// predict就会更新ESKF，所以此时就可以发送数据
     state_ = eskf.GetNominalState();
@@ -74,12 +75,12 @@ void PoseFussion::OdomProcess(const Odom& odom) {
     Odom filtered_odom           = odom;
     filtered_odom.velocity_      = filtered_odom_velocity;
 
-    if (fabs(filtered_odom.velocity_.x()) <= 0.05 && fabs(filtered_odom.velocity_.z()) <= 0.05) {
-        is_static_ = true;
-        // printf("is static odomvx:%.3f odom_vw:%.3f\n", filtered_odom.velocity_.x(), filtered_odom.velocity_.z());
-    } else {
-        is_static_ = false;
-    }
+    // if (fabs(filtered_odom.velocity_.x()) <= 0.05 && fabs(filtered_odom.velocity_.z()) <= 0.05) {
+    //     is_static_ = true;
+    //     // printf("is static odomvx:%.3f odom_vw:%.3f\n", filtered_odom.velocity_.x(), filtered_odom.velocity_.z());
+    // } else {
+    //     is_static_ = false;
+    // }
     eskf.ObserveWheelSpeed(filtered_odom);
 }
 void PoseFussion::MagProcess(const Mag& magnet) {

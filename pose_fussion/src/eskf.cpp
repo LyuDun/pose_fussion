@@ -21,7 +21,33 @@ bool ESKF::Predict(const IMU& imu) {
     // nominal state 递推
     Vec3d new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
     Vec3d new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
-    SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+    // SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+
+    // 互补滤波算法
+    // Mahony互补滤波更新姿态
+    Vec3d gyro = imu.gyro_ - bg_;
+    Vec3d accel = imu.acce_ - ba_;
+
+    // 加速度计观测方向向量，通常使用归一化后的重力方向
+    Vec3d accel_normalized = accel.normalized();
+    Vec3d gravity_normalized = Vec3d(0, 0, 1);
+
+    // Mahony滤波增益
+    double kp = 0.5;
+    double ki = 0.001;
+
+    // 计算误差是加速度计观测方向与当前姿态估计的重力方向之间的叉积
+    Vec3d error = R_.matrix().transpose() * gravity_normalized.cross(accel_normalized);
+
+    // 积分误差
+    static Vec3d integral_error = Vec3d::Zero();
+    integral_error += error * dt * ki;
+
+    // 结合比例和积分反馈校正陀螺仪数据
+    gyro += kp * error + integral_error;
+
+    // 使用校正后的陀螺仪数据更新姿态
+    SO3 new_R = R_ * SO3::exp(gyro * dt);
 
     R_ = new_R;
     v_ = new_v;
