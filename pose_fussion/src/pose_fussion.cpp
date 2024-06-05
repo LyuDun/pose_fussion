@@ -19,20 +19,13 @@ void PoseFussion::IMUProcess(const IMU& imu) {
         return;
     }
     // imu滤波
-    // Vec3d filtered_imu_acc  = acc_moving_average_filter_.filter(imu.acce_);
+    Vec3d filtered_imu_acc  = acc_moving_average_filter_.filter(imu.acce_);
     // Vec3d filtered_imu_gyro = gyro_moving_average_filter_.filter(imu.gyro_);
-    // IMU filtered_imu        = imu;
-    // filtered_imu.acce_      = filtered_imu_acc;
-    // filtered_imu.gyro_      = filtered_imu_gyro;
+    IMU filtered_imu        = imu;
+    filtered_imu.acce_      = filtered_imu_acc;
+    filtered_imu.gyro_      = imu.gyro_;
 
-    // odom静止时imu传入零值
-    // if (use_odom_ && is_static_) {
-    //     IMU zero_imu(imu.timestamp_, Vec3d::Zero(), Vec3d(0, 0, 9.81));
-    //     eskf.Predict(zero_imu);
-    // } else {
-    //     eskf.Predict(filtered_imu);
-    // }
-    eskf.Predict(imu);
+    eskf.Predict(filtered_imu);
 
     /// predict就会更新ESKF，所以此时就可以发送数据
     state_ = eskf.GetNominalState();

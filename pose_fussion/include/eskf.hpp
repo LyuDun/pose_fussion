@@ -109,7 +109,7 @@ class ESKF {
     // 初始值
     Vec3d bg_ = Vec3d::Zero();
     Vec3d ba_ = Vec3d::Zero();
-    Vec3d g_{0, 0, -9.8};
+    Vec3d g_{0, 0, -9.81};
     double origin_mag_yaw_ = 0.0;
 
     /// 误差状态

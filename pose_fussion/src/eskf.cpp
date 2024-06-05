@@ -33,8 +33,8 @@ bool ESKF::Predict(const IMU& imu) {
     Vec3d gravity_normalized = Vec3d(0, 0, 1);
 
     // Mahony滤波增益
-    double kp = 0.5;
-    double ki = 0.001;
+    double kp = 1.2;
+    double ki = 0.0035;
 
     // 计算误差是加速度计观测方向与当前姿态估计的重力方向之间的叉积
     Vec3d error = R_.matrix().transpose() * gravity_normalized.cross(accel_normalized);
