@@ -9,22 +9,22 @@ struct ESKF_Options {
     double imu_dt_ = 0.03;  // IMU测量间隔
     // NOTE IMU噪声项都为离散时间，不需要再乘dt，可以由初始化器指定IMU噪声
     double gyro_var_ = 2e-2;       // 陀螺测量标准差
-    double acce_var_ = 1e-2;       // 加计测量标准差
+    double acce_var_ = 1e-3;       // 加计测量标准差
     double mag_var_  = 1e-2;       // 磁力计测量标准差
     double bias_gyro_var_ = 1e-6;  // 陀螺零偏游走标准差
     double bias_acce_var_ = 1e-6;  // 加计零偏游走标准差
     double bias_mag_var_  = 1e-5;  // 磁力计零偏游走标准差
 
     /// 里程计参数
-    double odom_var_ = 0.25;
+    double odom_var_ = 0.5;
 
     /// RTK 观测参数
-    double gnss_pos_noise_    = 0.2;                                // GNSS位置噪声
+    double gnss_pos_noise_    = 0.1;                                // GNSS位置噪声
     double gnss_height_noise_ = 0.4;                                // GNSS高度噪声
     double gnss_ang_noise_    = 1.0 * pose_fusion::math::kDEG2RAD;  // GNSS旋转噪声
 
     // 磁力计观测参数
-    double mag_noise_ = 0.15;    // 磁力计测量噪声
+    double mag_noise_ = 0.5;    // 磁力计测量噪声
 
     /// 其他配置
     bool update_bias_gyro_ = true;  // 是否更新陀螺bias

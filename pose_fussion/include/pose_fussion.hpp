@@ -29,8 +29,8 @@ private:
     pose_fusion::StaticIMUInit imu_init;  // 使用默认配置
     pose_fusion::ESKF eskf;
     bool use_odom_      = true;
-    bool use_gnss_      = false;
-    bool use_mag_       = false;
+    bool use_gnss_      = true;
+    bool use_mag_       = true;
     bool imu_inited     = false;
     bool gnss_inited    = false;
     bool first_gnss_set = false;
@@ -52,7 +52,7 @@ private:
     math::MovingAverageFilter<Vec3d> gnss_moving_average_filter_;
     math::MovingAverageFilter<Vec3d> mag_moving_average_filter_;
     math::MovingAverageFilter<Vec3d> odom_moving_average_filter_;
-    int odom_filter_window_size_ = 15;
+    int odom_filter_window_size_ = 20;
 };
 
 }  // namespace pose_fusion

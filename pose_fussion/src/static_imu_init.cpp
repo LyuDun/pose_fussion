@@ -127,7 +127,8 @@ bool StaticIMUInit::TryInit() {
     double pitch = atan2(-mean_acce[0], sqrt(mean_acce[1] * mean_acce[1] + mean_acce[2] * mean_acce[2]));
     // Step 3: 校正航向角
     // 用倾斜角度校正初始航向角
-    origin_mag_yaw_ = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
+    // origin_mag_yaw_ = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
+    origin_mag_yaw_ = WRAP_TO_PI(heading_rad);
     std::cout << "origin_mag_yaw_:" << origin_mag_yaw_ << " -> " << RAD2DEG(origin_mag_yaw_) << std::endl;
 
     // 估计测量噪声和零偏
