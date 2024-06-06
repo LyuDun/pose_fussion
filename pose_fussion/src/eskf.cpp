@@ -130,9 +130,9 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
 bool ESKF::ObserveMag(const Mag& magnet) {
     // 计算未矫正前的航向
     Vec3d normalized_mag = magnet.mag_.normalized();
-    double heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
-    Vec3d corrected_mag = R_.matrix().transpose() * normalized_mag; // 将磁力计数据旋转到水平面
-    double corrected_heading_rad = WRAP_TO_PI(atan2(corrected_mag.y(), corrected_mag.x()));
+    double heading_rad   = atan2(normalized_mag.x(), normalized_mag.y());
+    // Vec3d corrected_mag = R_.matrix().transpose() * normalized_mag; // 将磁力计数据旋转到水平面
+    // double corrected_heading_rad = WRAP_TO_PI(atan2(corrected_mag.y(), corrected_mag.x()));
 
     // Step 2: 获取倾斜角度
     // double roll  = R_.angleX();
@@ -140,7 +140,10 @@ bool ESKF::ObserveMag(const Mag& magnet) {
     double yaw   = R_.angleZ();
     // Step 3: 校正航向角
     // double corr_yaw = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
-    double yaw_diff = WRAP_TO_PI(heading_rad - yaw);
+    double yaw_diff = WRAP_TO_PI(WRAP_TO_PI(heading_rad) - yaw);
+    // double yaw_diff = WRAP_TO_PI(yaw - WRAP_TO_PI(heading_rad));
+
+    std::cout << yaw << " <=> " << WRAP_TO_PI(heading_rad) << std::endl;
 
     // 使用磁力计观测yaw，H为3x18，大部分为零
     Mat3_18d H = Mat3_18d::Zero();

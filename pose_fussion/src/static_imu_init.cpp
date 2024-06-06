@@ -120,7 +120,7 @@ bool StaticIMUInit::TryInit() {
 
     // Step 1: 计算初始航向角
     Vec3d normalized_mag = mean_mag.normalized();
-    double heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
+    double heading_rad   = atan2(normalized_mag.x(), normalized_mag.y());
     std::cout << "heading_rad" << heading_rad << std::endl;
     // Step 2: 使用加速度计数据计算设备的倾斜角度
     double roll  = atan2(mean_acce[1], mean_acce[2]);

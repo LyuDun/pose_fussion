@@ -65,7 +65,6 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
 void PoseFussion::OdomProcess(const Odom& odom) {
     // Odom 处理函数，本章Odom只给初始化使用
     if (!imu_inited) imu_init.AddOdom(odom);
-    if (!use_odom_) return;
 
     // 滤波
     Vec3d filtered_odom_velocity = odom_moving_average_filter_.filter(odom.velocity_);
@@ -78,6 +77,7 @@ void PoseFussion::OdomProcess(const Odom& odom) {
     } else {
         is_static_ = false;
     }
+    if (!use_odom_) return;
     eskf.ObserveWheelSpeed(odom);
 }
 void PoseFussion::MagProcess(const Mag& magnet) {
