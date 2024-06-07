@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
 
     void* pose_fussion_ptr = PoseFussion_Create();
 
-    std::ifstream fin("../../data/6-1-5.txt");
-    std::ofstream fout("../../data/6-1-5out.txt");
+    std::ifstream fin("../../data/6-4-1.txt");
+    std::ofstream fout("../../data/6-4-1out.txt");
 
     if (!fin) {
         std::cout << "未能找到文件" << std::endl;
@@ -21,6 +21,11 @@ int main(int argc, char** argv) {
 
     int gnss_type;
     double time, gx, gy, gz, ax, ay, az, mx, my, mz, odom_vx, odom_vw, lat, lon, alt = 0.0;
+    double x, y, z, roll, pitch, yaw, vx, vw = 0.0;
+
+    double max_x, max_y, min_x, min_y;
+    max_x = max_y = -std::numeric_limits<double>::max();
+    min_x = min_y = std::numeric_limits<double>::max();
 
     bool get_first_mag = false;
     bool get_first_imu = false;
@@ -87,18 +92,23 @@ int main(int argc, char** argv) {
             }
         }
         
-        double x, y, z, roll, pitch, yaw, vx, vw = 0.0;
+        
         PoseFussion_GetPoseRotation(pose_fussion_ptr, &x, &y, &z, &roll, &pitch, &yaw);
         PoseFussion_GetVelocity(pose_fussion_ptr, &vx, &vw);
         fout << x << " " << y << " " << z << " " << roll << " " << pitch << " " << yaw << " " << vx << " " << vw << std::endl;
 
         // std::cout << roll << " " << pitch << " " << yaw << std::endl;
         // std::cout << x << " " << y << std::endl;
-        printf("x:%.3f y:%.3f yaw:%.3f vx:%.3f vw:%.3f\n", x, y, yaw, vx, vw);
+        // printf("x:% .3f y:% .3f yaw:% .3f vx:% .3f vw:% .3f\n", x, y, yaw, vx, vw);
+        if (x > max_x) max_x = x;
+        if (x < min_x) min_x = x;
+        if (y > max_y) max_y = y;
+        if (y < min_y) min_y = y;
     }
 
     if (fout.is_open()) fout.close();
     std::cout << "\r\n pose_fussion stop \r\n" << std::endl;
-
+    printf("x:% .3f y:% .3f yaw:% .3f vx:% .3f vw:% .3f\n", x, y, yaw, vx, vw);
+    printf("max_x:% .3f min_x:% .3f max_y:% .3f min_y:% .3f\n", max_x, min_x, max_y, min_y);
     return 0;
 }

@@ -133,7 +133,7 @@ void ComputeMedian(const C& data, D& median, Getter&& getter) {
 
 template <typename T>
 struct MovingAverageFilter {
-    int window_size = 5;    // 滑动窗口大小
+    int window_size = 10;  // 滑动窗口大小
     std::deque<T> window;  // 滑动窗口
 
     T filter(const T& new_value) {
@@ -152,13 +152,40 @@ struct MovingAverageFilter {
 
 template <typename T>
 struct LowPassFilter {
-    double alpha;  // 滤波器系数
-    T old_value;   // 上一次滤波后的数值
+    bool first_data = true;
+    double alpha    = 0.2;        // 滤波器系数
+    T prev_value_   = T::Zero();  // 上一次滤波后的数值
 
     T filter(const T& new_value) {
-        T filteredValue = alpha * new_value + (1 - alpha) * old_value;
-        old_value       = filteredValue;
+        if (first_data) {
+            first_data  = false;
+            prev_value_ = new_value;
+            return new_value;
+        }
+        T filteredValue = alpha * new_value + (1 - alpha) * prev_value_;
+        prev_value_     = filteredValue;
         return filteredValue;
+    }
+};
+
+template <typename T>
+struct HighPassFilter {
+    bool first_data = true;
+    double alpha    = 0.9;        // 滤波器系数
+    T prev_input_   = T::Zero();  // 上一次输入
+    T prev_output_  = T::Zero();  // 上一次输出
+
+    T filter(const T& new_value) {
+        if (first_data) {
+            first_data   = false;
+            prev_input_  = new_value;
+            prev_output_ = new_value;
+            return new_value;
+        }
+        T filtered_value = alpha * (prev_output_ + new_value - prev_input_);
+        prev_input_      = new_value;
+        prev_output_     = filtered_value;
+        return filtered_value;
     }
 };
 

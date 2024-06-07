@@ -21,7 +21,33 @@ bool ESKF::Predict(const IMU& imu) {
     // nominal state 递推
     Vec3d new_p = p_ + v_ * dt + 0.5 * (R_ * (imu.acce_ - ba_)) * dt * dt + 0.5 * g_ * dt * dt;
     Vec3d new_v = v_ + R_ * (imu.acce_ - ba_) * dt + g_ * dt;
-    SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+    // SO3 new_R  = R_ * SO3::exp((imu.gyro_ - bg_) * dt);
+
+    // 互补滤波算法
+    // Mahony互补滤波更新姿态
+    Vec3d gyro = imu.gyro_ - bg_;
+    Vec3d accel = imu.acce_ - ba_;
+
+    // 加速度计观测方向向量，通常使用归一化后的重力方向
+    Vec3d accel_normalized = accel.normalized();
+    Vec3d gravity_normalized = Vec3d(0, 0, 1);
+
+    // Mahony滤波增益
+    double kp = 1.2;
+    double ki = 0.0035;
+
+    // 计算误差是加速度计观测方向与当前姿态估计的重力方向之间的叉积
+    Vec3d error = R_.matrix().transpose() * gravity_normalized.cross(accel_normalized);
+
+    // 积分误差
+    static Vec3d integral_error = Vec3d::Zero();
+    integral_error += error * dt * ki;
+
+    // 结合比例和积分反馈校正陀螺仪数据
+    gyro += kp * error + integral_error;
+
+    // 使用校正后的陀螺仪数据更新姿态
+    SO3 new_R = R_ * SO3::exp(gyro * dt);
 
     R_ = new_R;
     v_ = new_v;
@@ -87,7 +113,7 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     }
 
     if (first_gnss_) {
-        R_ = gnss.utm_pose_.so3();
+        // R_ = gnss.utm_pose_.so3();
         p_ = gnss.utm_pose_.translation();
         first_gnss_ = false;
         // current_time_ = gnss.unix_time_;
@@ -104,21 +130,27 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
 bool ESKF::ObserveMag(const Mag& magnet) {
     // 计算未矫正前的航向
     Vec3d normalized_mag = magnet.mag_.normalized();
-    double heading_rad   = atan2(normalized_mag.y(), normalized_mag.x());
+    double heading_rad   = atan2(normalized_mag.x(), normalized_mag.y());
+    // Vec3d corrected_mag = R_.matrix().transpose() * normalized_mag; // 将磁力计数据旋转到水平面
+    // double corrected_heading_rad = WRAP_TO_PI(atan2(corrected_mag.y(), corrected_mag.x()));
+
     // Step 2: 获取倾斜角度
-    double roll  = R_.angleX();
-    double pitch = R_.angleY();
+    // double roll  = R_.angleX();
+    // double pitch = R_.angleY();
     double yaw   = R_.angleZ();
     // Step 3: 校正航向角
-    double corr_yaw = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
-    double yaw_diff = WRAP_TO_PI((origin_mag_yaw_ - corr_yaw) - yaw);
+    // double corr_yaw = WRAP_TO_PI(heading_rad + roll * sin(heading_rad) * tan(pitch));
+    double yaw_diff = WRAP_TO_PI(WRAP_TO_PI(heading_rad) - yaw);
+    // double yaw_diff = WRAP_TO_PI(yaw - WRAP_TO_PI(heading_rad));
+
+    std::cout << yaw << " <=> " << WRAP_TO_PI(heading_rad) << std::endl;
 
     // 使用磁力计观测yaw，H为3x18，大部分为零
     Mat3_18d H = Mat3_18d::Zero();
     H.template block<3, 3>(0, 6)   = Mat3d::Identity();
     // 卡尔曼增益
     Mat18_3d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + mag_noise_).inverse();
-    Vec3d error_(0.0, 0.0, yaw_diff);
+    Vec3d error_ = Vec3d(0.0, 0.0, yaw_diff);
     dx_ = K * error_;
     // update cov
     cov_ = (Mat18d::Identity() - K * H) * cov_;
@@ -168,6 +200,10 @@ void ESKF::SetInitialConditions(ESKF_Options options, const Vec3d& init_bg, cons
     g_ = gravity;
     origin_mag_yaw_ = origin_mag_yaw;
     cov_ = Mat18d::Identity() * 1e-4;
+
+    Mat3d R_yaw;
+    R_yaw = Eigen::AngleAxisd(origin_mag_yaw_, Eigen::Vector3d::UnitZ());
+    R_    = Sophus::SO3d(R_yaw);
 }
 
 void ESKF::BuildNoise(const ESKF_Options& options) {
