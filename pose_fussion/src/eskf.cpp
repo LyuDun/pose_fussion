@@ -106,11 +106,6 @@ bool ESKF::ObserveGps(const GNSS& gnss) {
     //     std::cout << "gnss.unix_time_:" << gnss.unix_time_ << "current_time_:" << current_time_ << std::endl;
     //     return false;
     // }
-    if (gnss.status_ != GpsStatusType::GNSS_FLOAT_SOLUTION && gnss.status_ != GpsStatusType::GNSS_FIXED_SOLUTION) {
-        // 非固定解、浮点解
-        std::cout << "discard gnss type:" << static_cast<int>(gnss.status_) << std::endl;
-        return false;
-    }
 
     if (first_gnss_) {
         // R_ = gnss.utm_pose_.so3();
@@ -143,7 +138,7 @@ bool ESKF::ObserveMag(const Mag& magnet) {
     double yaw_diff = WRAP_TO_PI(WRAP_TO_PI(heading_rad) - yaw);
     // double yaw_diff = WRAP_TO_PI(yaw - WRAP_TO_PI(heading_rad));
 
-    std::cout << yaw << " <=> " << WRAP_TO_PI(heading_rad) << std::endl;
+    // std::cout << yaw << " <=> " << WRAP_TO_PI(heading_rad) << std::endl;
 
     // 使用磁力计观测yaw，H为3x18，大部分为零
     Mat3_18d H = Mat3_18d::Zero();
