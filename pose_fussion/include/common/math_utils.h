@@ -148,6 +148,10 @@ struct MovingAverageFilter {
         }
         return sum / window.size();
     }
+
+    void clear () {
+        window.clear();
+    }
 };
 
 template <typename T>

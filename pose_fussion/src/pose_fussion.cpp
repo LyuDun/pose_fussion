@@ -45,13 +45,15 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
     if (/*gnss.status_ != GpsStatusType::GNSS_FLOAT_SOLUTION && */ gnss.status_ != GpsStatusType::GNSS_FIXED_SOLUTION) {
         // 非固定解、浮点解
         std::cout << gnss.unix_time_ << " discard gnss type:" << static_cast<int>(gnss.status_) << std::endl;
+        gnss_moving_average_filter_.clear();
         return;
     }
 
     pose_fusion::GNSS gnss_convert = gnss;
-    if (!pose_fusion::ConvertGps2UTM(gnss_convert, antenna_pos, antenna_angle)) {
+    if (!pose_fusion::ConvertGps2UTMOnlyTrans(gnss_convert)) {
         return;
     }
+    gnss_convert.utm_pose_.translation() = gnss_convert.utm_pose_.translation() - eskf.GetR() * antenna_pos;
 
     /// 去掉原点
     if (!first_gnss_set) {

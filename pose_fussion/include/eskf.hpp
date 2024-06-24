@@ -62,7 +62,7 @@ class ESKF {
      * @param ang_noise   角度噪声
      * @return
      */
-    bool ObserveSE3(const SE3& pose, double trans_noise = 0.1, double ang_noise = 1.0 * math::kDEG2RAD, bool update_R = false);
+    bool ObserveSE3(const SE3& pose, double trans_noise = 0.1, double ang_noise = 1.0 * math::kDEG2RAD);
 
     /// accessors
     /// 获取全量状态
@@ -70,6 +70,8 @@ class ESKF {
 
     /// 获取SE3 状态
     SE3 GetNominalSE3() const { return SE3(R_, p_); }
+
+    SO3 GetR() const {return R_;}
 
     /// 设置状态X
     void SetX(const NavStatef& x, const Vec3d& grav) {

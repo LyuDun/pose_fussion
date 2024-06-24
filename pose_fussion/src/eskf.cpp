@@ -153,24 +153,22 @@ bool ESKF::ObserveMag(const Mag& magnet) {
     return true;
 }
 
-bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise, bool update_R) {
-    /// 既有旋转，也有平移
-    /// 观测状态变量中的p, R，H为6x18，其余为零
-    Mat6_18d H = Mat6_18d::Zero();
+bool ESKF::ObserveSE3(const SE3& pose, double trans_noise, double ang_noise) {
+    /// 观测状态变量中的p，H为3x18，其余为零
+    Mat3_18d H = Mat3_18d::Zero();
     H.template block<3, 3>(0, 0) = Mat3d::Identity();  // P部分
-    if (update_R) H.template block<3, 3>(3, 6) = Mat3d::Identity();  // R部分（3.66)
 
     // 卡尔曼增益和更新过程
-    Vec6d noise_vec;
-    noise_vec << trans_noise, trans_noise, trans_noise, ang_noise, ang_noise, ang_noise;
+    Vec3d noise_vec;
+    noise_vec << trans_noise, trans_noise, trans_noise;
 
-    Mat6d V = noise_vec.asDiagonal();
-    Mat18_6d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + V).inverse();
+    Mat3d V = noise_vec.asDiagonal();
+    Mat18_3d K = cov_ * H.transpose() * (H * cov_ * H.transpose() + V).inverse();
 
     // 更新x和cov
-    Vec6d innov = Vec6d::Zero();
-    innov.template head<3>() = (pose.translation() - p_);          // 平移部分
-    if (update_R)  innov.template tail<3>() = (R_.inverse() * pose.so3()).log();  // 旋转部分(3.67)
+    Vec3d innov = Vec3d::Zero();
+    Vec3d map_pose = R_ * pose.translation();
+    innov = (pose.translation() - p_);          // 平移部分
 
     dx_ = K * innov;
     cov_ = (Mat18d::Identity() - K * H) * cov_;

@@ -35,7 +35,7 @@ private:
     bool gnss_inited    = false;
     bool first_gnss_set = false;
     Vec3d origin        = Vec3d::Zero();
-    Vec2d antenna_pos   = Vec2d(-0.06, 0.15);  // 安装位置
+    Vec3d antenna_pos   = Vec3d(-0.05, 0.14, 0.0);  // 安装位置
     double antenna_angle= 0.0;
     bool is_static_     = false;
 
