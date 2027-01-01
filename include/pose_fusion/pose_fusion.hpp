@@ -1,0 +1,83 @@
+#ifndef POSE_FUSION_HPP
+#define POSE_FUSION_HPP
+
+#include "pose_fusion/guards.hpp"
+#include "pose_fusion/riekf.hpp"
+
+namespace pose_fusion {
+
+/**
+ * 纯算法双层自适应多传感器位姿融合引擎（零外部依赖、0 秒动态冷启动、即插即用）：
+ *   - 局部层 (local_filter_): IMU + 轮速/NHC + 重力 + ZUPT/ZARU，绝对连续无跳变
+ *   - 全局层 (global_filter_): 叠加 RTK GNSS + 三层抗干扰磁力计 + 轨迹航向对齐 + 漂移/多径防护
+ */
+class PoseFusion {
+   public:
+    explicit PoseFusion(const Config& config = Config(),
+                        const FilterOptions& options = FilterOptions());
+
+    void Reset();
+
+    void ProcessImu(const ImuData& imu);
+    void ProcessOdom(const OdomData& odom);
+    void ProcessGnss(const GnssData& gnss);
+    void ProcessMag(const MagData& mag);
+
+    bool IsInitialized() const { return inited_; }
+    const PoseState& GlobalState() const { return global_state_; }
+    const PoseState& LocalState() const { return local_state_; }
+    HealthStatus Health() const;
+    FusionMode Mode() const { return mode_; }
+
+    void SetSensorEnable(bool use_gnss, bool use_mag, bool use_odom) {
+        config_.use_gnss = use_gnss;
+        config_.use_mag = use_mag;
+        config_.use_odom = use_odom;
+    }
+    void SetLeverArm(const Vec3& lever_arm) { config_.gnss_lever_arm = lever_arm; }
+    void SetConfig(const Config& config) {
+        config_ = config;
+        options_.max_robot_speed = config_.max_robot_speed;
+    }
+
+   private:
+    void DynamicInit(const ImuData& first_imu);
+    void UpdateMode(double t_now);
+
+    Config config_;
+    FilterOptions options_;
+
+    GeoConverter geo_;
+    Vec3 enu_bias_;
+
+    RIEKF local_filter_;
+    RIEKF global_filter_;
+
+    MagGuard mag_guard_;
+    OdomGuard odom_guard_;
+    GnssGuard gnss_guard_;
+    RtkConsistencyGuard rtk_guard_;
+    TrajectoryYawAligner traj_aligner_;
+    StaticDetector static_detector_;
+
+    bool inited_ = false;
+    bool yaw_locked_ = false;
+    bool mag_init_seen_ = false;
+    bool has_gnss_fix_time_ = false;
+    double init_time_ = 0.0;
+    double last_gnss_fix_time_ = 0.0;
+
+    bool last_imu_valid_ = false;
+    double last_imu_time_ = 0.0;
+    double gyro_accum_yaw_ = 0.0;
+    double last_unbiased_gz_ = 0.0;
+    double last_sensor_time_ = 0.0;
+
+    FusionMode mode_ = FusionMode::UNINITIALIZED;
+    PoseState global_state_;
+    PoseState local_state_;
+};
+
+}  // namespace pose_fusion
+
+#endif  // POSE_FUSION_HPP

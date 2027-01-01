@@ -1,0 +1,201 @@
+#ifndef POSE_FUSION_TYPES_HPP
+#define POSE_FUSION_TYPES_HPP
+
+#include "pose_fusion/math.hpp"
+
+namespace pose_fusion {
+
+enum class GnssStatus : int {
+    NONE = 0,
+    SINGLE = 1,
+    PSEUDO = 2,
+    FIXED = 4,
+    FLOAT = 5,
+    OTHER = -1,
+};
+
+enum class FusionMode : int {
+    UNINITIALIZED = 0,
+    FULL_RTK = 1,
+    DEAD_RECKONING = 2,
+    GNSS_IMU_ONLY = 3,
+    IMU_ONLY = 4,
+};
+
+struct ImuData {
+    double t = 0.0;
+    Vec3 gyro;
+    Vec3 acce;
+
+    ImuData() = default;
+    ImuData(double t_, const Vec3& g, const Vec3& a) : t(t_), gyro(g), acce(a) {}
+};
+
+struct OdomData {
+    double t = 0.0;
+    double vx = 0.0;  // 车体前向线速度 (m/s)
+    double vw = 0.0;  // 偏航角速度 (rad/s)
+
+    OdomData() = default;
+    OdomData(double t_, double vx_, double vw_) : t(t_), vx(vx_), vw(vw_) {}
+};
+
+struct GnssData {
+    double t = 0.0;
+    GnssStatus status = GnssStatus::NONE;
+    double lat = 0.0;  // deg (WGS84)
+    double lon = 0.0;  // deg (WGS84)
+    double alt = 0.0;  // m
+
+    GnssData() = default;
+    GnssData(double t_, int status_, double lat_, double lon_, double alt_)
+        : t(t_), status(static_cast<GnssStatus>(status_)), lat(lat_), lon(lon_), alt(alt_) {}
+};
+
+struct MagData {
+    double t = 0.0;
+    Vec3 mag;
+
+    MagData() = default;
+    MagData(double t_, const Vec3& m) : t(t_), mag(m) {}
+};
+
+struct PoseState {
+    double t = 0.0;
+    SO3 R;
+    Vec3 p;
+    Vec3 v;
+    Vec3 bg;
+    Vec3 ba;
+    Vec3 omega;
+
+    void GetPose(double& x, double& y, double& z) const {
+        x = p.x;
+        y = p.y;
+        z = p.z;
+    }
+
+    void GetRPY(double& roll, double& pitch, double& yaw) const {
+        R.ToRPY(roll, pitch, yaw);
+    }
+
+    void GetVelocity(double& vx, double& vw) const {
+        vx = (R.Inverse() * v).x;
+        vw = omega.z;
+    }
+};
+
+struct HealthStatus {
+    bool imu_ok = false;
+    bool odom_ok = false;
+    bool mag_ok = false;
+    bool mag_disturbed = false;
+    bool gnss_ok = false;
+    bool is_static = false;
+    bool yaw_locked = false;
+    double odom_scale = 1.0;
+    double est_imu_dt = 0.04;
+    double est_gnss_xy_std = 0.08;
+    double est_odom_vx_std = 0.10;
+    double est_mag_std = 0.35;
+    double observed_max_speed = 0.5;
+    int rtk_heading_count = 0;
+    FusionMode mode = FusionMode::UNINITIALIZED;
+};
+
+/**
+ * 极简硬件无关配置（更换机器人/传感器通常只需修改物理参数）
+ */
+struct Config {
+    Vec3 gnss_lever_arm = Vec3(-0.05, 0.14, 0.0);  // GNSS 天线相对 IMU 安装位置 (车体系, m)
+    bool use_gnss = true;
+    bool use_mag = true;
+    bool use_odom = true;
+    double max_robot_speed = 35.0;                 // 物理最大速度上限 (m/s)
+};
+
+/**
+ * 算法内部默认参数（全无量纲/自适应设计，通常无需手动调参）
+ */
+struct FilterOptions {
+    // IMU 采样与噪声先验
+    double imu_dt = 0.04;
+    double max_imu_dt = 0.5;
+    double gyro_var = 0.015;        // rad/s/sqrt(Hz)
+    double acce_var = 0.12;         // m/s^2/sqrt(Hz)
+    double bias_gyro_var = 2e-5;    // rad/s^2/sqrt(Hz)
+    double bias_acce_var = 1e-3;    // m/s^3/sqrt(Hz)
+    double init_bg_std = 0.005;     // rad/s（支持 0s 动态冷启动在线收敛零偏）
+    double gravity_norm = 9.81;
+
+    // 里程计与 NHC
+    double odom_var = 0.10;
+    double odom_lat_noise = 0.05;
+    double odom_vert_noise = 0.05;
+    double odom_chi2_thresh = 16.0;
+    double odom_slip_vw_thresh = 0.12;
+    double nhc_lat_noise = 0.25;
+    double nhc_vert_noise = 0.12;
+
+    // GNSS 观测
+    double gnss_pos_noise = 0.08;
+    double gnss_height_noise = 0.15;
+    double gnss_float_pos_noise = 0.80;
+    double gnss_float_height_noise = 1.50;
+    double gnss_chi2_thresh = 25.0;
+    double gnss_float_chi2_thresh = 9.0;
+    bool use_gnss_float = true;
+
+    // 重力倾角观测
+    bool enable_gravity_update = true;
+    double gravity_obs_noise = 0.08;
+    double gravity_max_acc_err = 0.8;
+    double gravity_max_gyro = 0.5;
+
+    // 磁力计三层无量纲抗干扰
+    double mag_noise = 0.35;
+    double mag_rtk_locked_noise = 0.60;
+    double mag_max_innov_rad = 0.55;
+    double mag_norm_rel_thresh = 0.20;
+    double mag_dip_thresh_rad = 12.0 * kDeg2Rad;
+    double mag_gyro_consistency_thresh_rad = 4.0 * kDeg2Rad;
+    double mag_disturb_cooldown_sec = 3.0;
+    double mag_min_update_dt = 1.0;
+    bool suspend_mag_after_rtk_lock = true;
+
+    // 静止 ZUPT / ZARU
+    double zupt_vel_noise = 0.02;
+    double zaru_gyro_noise = 0.01;
+
+    // 长时 RTK 遮挡与漂移/多径一致性保护
+    bool enable_rtk_consistency_guard = true;
+    double rtk_static_drift_thresh = 0.12;
+    double rtk_recovery_blend_sec = 4.0;
+    double rtk_max_step_pos = 0.25;
+
+    // 残差自适应噪声 (RA-EKF)
+    bool enable_adaptive_noise = true;
+    double adaptive_alpha_gnss = 0.92;
+    double adaptive_alpha_odom = 0.95;
+    double adaptive_alpha_mag = 0.95;
+    double gnss_fix_xy_std_min = 0.03;
+    double gnss_fix_xy_std_max = 0.40;
+    double gnss_fix_z_std_min = 0.08;
+    double gnss_fix_z_std_max = 0.80;
+    double gnss_flt_xy_std_min = 0.30;
+    double gnss_flt_xy_std_max = 3.00;
+    double gnss_flt_z_std_min = 0.50;
+    double gnss_flt_z_std_max = 4.00;
+    double odom_vx_std_min = 0.04;
+    double odom_vx_std_max = 0.50;
+    double mag_std_min = 0.20;
+    double mag_std_max = 1.20;
+
+    double max_robot_speed = 35.0;
+    bool update_bias_gyro = true;
+    bool update_bias_acce = true;
+};
+
+}  // namespace pose_fusion
+
+#endif  // POSE_FUSION_TYPES_HPP

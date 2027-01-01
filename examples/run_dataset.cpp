@@ -1,0 +1,291 @@
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "pose_fusion/pose_fusion.hpp"
+
+int main(int argc, char** argv) {
+    std::vector<std::string> pos_args;
+    pose_fusion::Config cfg;
+
+    bool bench_mode = false;
+    double odom_scale_inject = 1.0;
+    double skip_sec = 0.0;
+    double bias_gx = 0.0, bias_gy = 0.0, bias_gz = 0.0;
+
+    bool has_blackout = false;
+    double blackout_t0 = 0.0, blackout_t1 = 0.0;
+
+    bool has_gnss_spike = false;
+    double spike_t = 0.0, spike_dlat_deg = 0.0;
+    bool spike_fired = false;
+
+    bool has_mag_disturb = false;
+    double mag_dist_t0 = 0.0, mag_dist_t1 = 0.0, mag_dist_deg = 0.0;
+
+    bool has_gnss_drift = false;
+    double drift_t0 = 0.0, drift_t1 = 0.0, drift_ve = 0.0, drift_vn = 0.0;
+
+    bool has_gnss_multipath = false;
+    double mp_t0 = 0.0, mp_t1 = 0.0, mp_amp = 0.0;
+
+    std::string local_out_path;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--bench") {
+            bench_mode = true;
+        } else if (arg == "--no-gnss") {
+            cfg.use_gnss = false;
+        } else if (arg == "--no-mag") {
+            cfg.use_mag = false;
+        } else if (arg == "--no-odom") {
+            cfg.use_odom = false;
+        } else if (arg == "--lever-arm" && i + 3 < argc) {
+            cfg.gnss_lever_arm.x = std::atof(argv[++i]);
+            cfg.gnss_lever_arm.y = std::atof(argv[++i]);
+            cfg.gnss_lever_arm.z = std::atof(argv[++i]);
+        } else if (arg == "--scale-odom" && i + 1 < argc) {
+            odom_scale_inject = std::atof(argv[++i]);
+        } else if (arg == "--skip-sec" && i + 1 < argc) {
+            skip_sec = std::atof(argv[++i]);
+        } else if (arg == "--inject-gyro-bias" && i + 3 < argc) {
+            bias_gx = std::atof(argv[++i]);
+            bias_gy = std::atof(argv[++i]);
+            bias_gz = std::atof(argv[++i]);
+        } else if (arg == "--gnss-blackout" && i + 2 < argc) {
+            has_blackout = true;
+            blackout_t0 = std::atof(argv[++i]);
+            blackout_t1 = std::atof(argv[++i]);
+        } else if (arg == "--inject-gnss-spike" && i + 2 < argc) {
+            has_gnss_spike = true;
+            spike_t = std::atof(argv[++i]);
+            spike_dlat_deg = std::atof(argv[++i]);
+        } else if (arg == "--inject-mag-disturb" && i + 3 < argc) {
+            has_mag_disturb = true;
+            mag_dist_t0 = std::atof(argv[++i]);
+            mag_dist_t1 = std::atof(argv[++i]);
+            mag_dist_deg = std::atof(argv[++i]);
+        } else if (arg == "--inject-gnss-drift" && i + 4 < argc) {
+            has_gnss_drift = true;
+            drift_t0 = std::atof(argv[++i]);
+            drift_t1 = std::atof(argv[++i]);
+            drift_ve = std::atof(argv[++i]);
+            drift_vn = std::atof(argv[++i]);
+        } else if (arg == "--inject-gnss-multipath" && i + 3 < argc) {
+            has_gnss_multipath = true;
+            mp_t0 = std::atof(argv[++i]);
+            mp_t1 = std::atof(argv[++i]);
+            mp_amp = std::atof(argv[++i]);
+        } else if (arg == "--local-out" && i + 1 < argc) {
+            local_out_path = argv[++i];
+        } else {
+            pos_args.push_back(arg);
+        }
+    }
+
+    const std::string in_path = (pos_args.size() >= 1) ? pos_args[0] : "data/6-25-2.txt";
+    const std::string out_path = (pos_args.size() >= 2) ? pos_args[1] : "output/6-25-2out.txt";
+
+    std::FILE* fin = std::fopen(in_path.c_str(), "r");
+    if (!fin) {
+        std::cerr << "Cannot open input: " << in_path << "\n";
+        return -1;
+    }
+
+    std::FILE* fout = nullptr;
+    std::FILE* flocal = nullptr;
+    if (!bench_mode) {
+        fout = std::fopen(out_path.c_str(), "w");
+        if (!fout) {
+            std::fclose(fin);
+            std::cerr << "Cannot open output: " << out_path << "\n";
+            return -1;
+        }
+        if (!local_out_path.empty()) flocal = std::fopen(local_out_path.c_str(), "w");
+    }
+
+    pose_fusion::PoseFusion engine(cfg);
+
+    bool has_t0 = false;
+    double t_first = 0.0, t_last = 0.0;
+    double max_x = -std::numeric_limits<double>::max();
+    double max_y = -std::numeric_limits<double>::max();
+    double min_x = std::numeric_limits<double>::max();
+    double min_y = std::numeric_limits<double>::max();
+
+    long n_imu = 0, n_odom = 0, n_gnss = 0, n_mag = 0;
+    double algo_ns = 0.0;
+
+    char line[512];
+    double x = 0.0, y = 0.0, z = 0.0, roll = 0.0, pitch = 0.0, yaw = 0.0, vx = 0.0, vw = 0.0;
+
+    while (std::fgets(line, sizeof(line), fin)) {
+        if (line[0] == '\0' || line[0] == '\n' || line[0] == '\r' || line[0] == '#') continue;
+
+        double t = 0.0;
+        if (std::strncmp(line, "IMU ", 4) == 0) {
+            double gx, gy, gz, ax, ay, az;
+            if (std::sscanf(line + 4, "%lf %lf %lf %lf %lf %lf %lf",
+                            &t, &gx, &gy, &gz, &ax, &ay, &az) == 7) {
+                if (!has_t0) { t_first = t; has_t0 = true; }
+                t_last = t;
+                if (t >= t_first + skip_sec) {
+                    const pose_fusion::ImuData d(
+                        t, pose_fusion::Vec3(gx + bias_gx, gy + bias_gy, gz + bias_gz),
+                        pose_fusion::Vec3(ax, ay, az));
+                    if (bench_mode) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        engine.ProcessImu(d);
+                        algo_ns += std::chrono::duration<double, std::nano>(
+                                       std::chrono::steady_clock::now() - t0).count();
+                    } else {
+                        engine.ProcessImu(d);
+                    }
+                    ++n_imu;
+                }
+            }
+        } else if (std::strncmp(line, "ODOM ", 5) == 0 || std::strncmp(line, "Odom ", 5) == 0) {
+            double ovx, ovw;
+            if (std::sscanf(line + 5, "%lf %lf %lf", &t, &ovx, &ovw) == 3) {
+                if (!has_t0) { t_first = t; has_t0 = true; }
+                t_last = t;
+                if (t >= t_first + skip_sec) {
+                    const pose_fusion::OdomData d(t, ovx * odom_scale_inject, ovw);
+                    if (bench_mode) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        engine.ProcessOdom(d);
+                        algo_ns += std::chrono::duration<double, std::nano>(
+                                       std::chrono::steady_clock::now() - t0).count();
+                    } else {
+                        engine.ProcessOdom(d);
+                    }
+                    ++n_odom;
+                }
+            }
+        } else if (std::strncmp(line, "GNSS ", 5) == 0) {
+            int st = 0;
+            double lat, lon, alt;
+            if (std::sscanf(line + 5, "%lf %d %lf %lf %lf", &t, &st, &lat, &lon, &alt) == 5) {
+                if (!has_t0) { t_first = t; has_t0 = true; }
+                t_last = t;
+                if (t >= t_first + skip_sec && !(has_blackout && t >= blackout_t0 && t <= blackout_t1)) {
+                    if (has_gnss_spike && !spike_fired && t >= spike_t) {
+                        lat += spike_dlat_deg;
+                        spike_fired = true;
+                    }
+                    if (has_gnss_drift && t >= drift_t0 && t <= drift_t1) {
+                        const double elapsed = t - drift_t0;
+                        const double lat_rad = lat * pose_fusion::kDeg2Rad;
+                        lat += (drift_vn * elapsed) / 111194.9266;
+                        lon += (drift_ve * elapsed) / (111194.9266 * std::max(0.1, std::cos(lat_rad)));
+                    }
+                    if (has_gnss_multipath && t >= mp_t0 && t <= mp_t1) {
+                        const double phase = t - mp_t0;
+                        const double lat_rad = lat * pose_fusion::kDeg2Rad;
+                        lat += (mp_amp * std::cos(2.0 * pose_fusion::kPi * phase / 5.5)) / 111194.9266;
+                        lon += (mp_amp * std::sin(2.0 * pose_fusion::kPi * phase / 4.0)) /
+                               (111194.9266 * std::max(0.1, std::cos(lat_rad)));
+                    }
+                    const pose_fusion::GnssData d(t, st, lat, lon, alt);
+                    if (bench_mode) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        engine.ProcessGnss(d);
+                        algo_ns += std::chrono::duration<double, std::nano>(
+                                       std::chrono::steady_clock::now() - t0).count();
+                    } else {
+                        engine.ProcessGnss(d);
+                    }
+                    ++n_gnss;
+                }
+            }
+        } else if (std::strncmp(line, "MAG ", 4) == 0) {
+            double mx, my, mz;
+            if (std::sscanf(line + 4, "%lf %lf %lf %lf", &t, &mx, &my, &mz) == 4) {
+                if (!has_t0) { t_first = t; has_t0 = true; }
+                t_last = t;
+                if (t >= t_first + skip_sec) {
+                    if (has_mag_disturb && t >= mag_dist_t0 && t <= mag_dist_t1) {
+                        const double ang = mag_dist_deg * pose_fusion::kDeg2Rad;
+                        const double c = std::cos(ang), s = std::sin(ang);
+                        const double rmx = c * mx - s * my;
+                        const double rmy = s * mx + c * my;
+                        mx = rmx * 1.4;
+                        my = rmy * 1.4;
+                    }
+                    const pose_fusion::MagData d(t, pose_fusion::Vec3(mx, my, mz));
+                    if (bench_mode) {
+                        const auto t0 = std::chrono::steady_clock::now();
+                        engine.ProcessMag(d);
+                        algo_ns += std::chrono::duration<double, std::nano>(
+                                       std::chrono::steady_clock::now() - t0).count();
+                    } else {
+                        engine.ProcessMag(d);
+                    }
+                    ++n_mag;
+                }
+            }
+        }
+
+        if (fout) {
+            const pose_fusion::PoseState& gs = engine.GlobalState();
+            gs.GetPose(x, y, z);
+            gs.GetRPY(roll, pitch, yaw);
+            gs.GetVelocity(vx, vw);
+            std::fprintf(fout, "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+                         x, y, z, roll, pitch, yaw, vx, vw);
+            if (flocal) {
+                double lx, ly, lz, lr, lp, lyaw, lvx, lvw;
+                const pose_fusion::PoseState& ls = engine.LocalState();
+                ls.GetPose(lx, ly, lz);
+                ls.GetRPY(lr, lp, lyaw);
+                ls.GetVelocity(lvx, lvw);
+                std::fprintf(flocal, "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+                             lx, ly, lz, lr, lp, lyaw, lvx, lvw);
+            }
+            if (x > max_x) max_x = x;
+            if (x < min_x) min_x = x;
+            if (y > max_y) max_y = y;
+            if (y < min_y) min_y = y;
+        }
+    }
+
+    std::fclose(fin);
+    if (fout) std::fclose(fout);
+    if (flocal) std::fclose(flocal);
+
+    const pose_fusion::PoseState& gs = engine.GlobalState();
+    gs.GetPose(x, y, z);
+    gs.GetRPY(roll, pitch, yaw);
+    gs.GetVelocity(vx, vw);
+    const pose_fusion::HealthStatus h = engine.Health();
+
+    if (bench_mode) {
+        const long total_frames = n_imu + n_odom + n_gnss + n_mag;
+        const double algo_ms = algo_ns * 1e-6;
+        const double us_per_frame = (total_frames > 0) ? (algo_ns * 1e-3 / total_frames) : 0.0;
+        const double khz = (algo_ms > 0.0) ? (total_frames / algo_ms) : 0.0;
+        const double dur_s = std::max(0.0, t_last - t_first - skip_sec);
+        const double rt_factor = (algo_ms > 0.0) ? (dur_s * 1000.0 / algo_ms) : 0.0;
+        std::printf("bench %s | frames=%ld (imu=%ld odom=%ld gnss=%ld mag=%ld) | "
+                    "cpu=%.2fms | %.2fus/frame | %.1fkHz | %.0fx real-time (dur=%.1fs)\n",
+                    in_path.c_str(), total_frames, n_imu, n_odom, n_gnss, n_mag,
+                    algo_ms, us_per_frame, khz, rt_factor, dur_s);
+    } else {
+        std::printf("x:% .3f y:% .3f z:% .3f yaw:% .3f vx:% .3f vw:% .3f\n", x, y, z, yaw, vx, vw);
+        std::printf("max_x:% .3f min_x:% .3f max_y:% .3f min_y:% .3f\n", max_x, min_x, max_y, min_y);
+    }
+    std::printf("diag mode=%d yaw_lock=%d dt=%.4fs odom_scale=%.3f gnss_std=%.3fm odom_std=%.3fm/s "
+                "mag_std=%.3frad max_spd=%.2fm/s rtk_hdg=%d mag_dist=%d\n",
+                static_cast<int>(h.mode), h.yaw_locked ? 1 : 0, h.est_imu_dt, h.odom_scale,
+                h.est_gnss_xy_std, h.est_odom_vx_std, h.est_mag_std, h.observed_max_speed,
+                h.rtk_heading_count, h.mag_disturbed ? 1 : 0);
+    return 0;
+}
