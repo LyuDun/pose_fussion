@@ -93,8 +93,13 @@ struct HealthStatus {
     bool gnss_ok = false;
     bool is_static = false;
     bool yaw_locked = false;
+    bool wheel_slipping = false;
     double odom_scale = 1.0;
+    Vec3 est_lever_arm;
+    int lever_arm_updates = 0;
     double est_imu_dt = 0.04;
+    double est_gyro_var = 0.015;
+    double est_acce_var = 0.12;
     double est_gnss_xy_std = 0.08;
     double est_odom_vx_std = 0.10;
     double est_mag_std = 0.35;
@@ -111,6 +116,8 @@ struct Config {
     bool use_gnss = true;
     bool use_mag = true;
     bool use_odom = true;
+    bool auto_calibrate_lever_arm = true;          // 在线自动标定 GNSS 水平杆臂 (lx, ly)
+    bool auto_calibrate_imu_noise = true;          // 静止段自动标定 IMU 噪底与静止门限
     double max_robot_speed = 35.0;                 // 物理最大速度上限 (m/s)
 };
 
@@ -134,6 +141,8 @@ struct FilterOptions {
     double odom_vert_noise = 0.05;
     double odom_chi2_thresh = 16.0;
     double odom_slip_vw_thresh = 0.12;
+    double odom_long_dv_thresh = 0.38;     // m/s (0.25~0.5s IMU-Odom 纵向速度增量失配阈值)
+    double lever_arm_prior_std = 0.40;     // m (GNSS 杆臂在线 RLS 初始先验标准差)
     double nhc_lat_noise = 0.25;
     double nhc_vert_noise = 0.12;
 

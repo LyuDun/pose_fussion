@@ -34,10 +34,14 @@ class PoseFusion {
         config_.use_mag = use_mag;
         config_.use_odom = use_odom;
     }
-    void SetLeverArm(const Vec3& lever_arm) { config_.gnss_lever_arm = lever_arm; }
+    void SetLeverArm(const Vec3& lever_arm) {
+        config_.gnss_lever_arm = lever_arm;
+        lever_cal_.Configure(config_.gnss_lever_arm, options_.lever_arm_prior_std);
+    }
     void SetConfig(const Config& config) {
         config_ = config;
         options_.max_robot_speed = config_.max_robot_speed;
+        lever_cal_.Configure(config_.gnss_lever_arm, options_.lever_arm_prior_std);
     }
 
    private:
@@ -59,6 +63,8 @@ class PoseFusion {
     RtkConsistencyGuard rtk_guard_;
     TrajectoryYawAligner traj_aligner_;
     StaticDetector static_detector_;
+    LeverArmCalibrator lever_cal_;
+    ImuNoiseCalibrator imu_noise_cal_;
 
     bool inited_ = false;
     bool yaw_locked_ = false;

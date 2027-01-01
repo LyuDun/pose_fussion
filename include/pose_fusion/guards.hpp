@@ -63,13 +63,15 @@ class MagGuard {
 };
 
 /**
- * 轮速计健康监测、刹车防误判掉线检测、打滑跟踪与在线尺度标定
+ * 轮速计健康监测、刹车防误判掉线检测、旋转/纵向/顶死空转检测与在线尺度标定
  */
 class OdomGuard {
    public:
     void Reset();
+    void AccumulateImuAccelX(double dt, double lin_ax_body);
     void Update(double t, double vx, double vw, double last_gyro_z,
-                double recent_gnss_speed, bool imu_calm = false);
+                double recent_gnss_speed, bool gnss_fresh, bool imu_calm = false,
+                double slip_vw_thresh = 0.12, double long_dv_thresh = 0.38);
     void UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx);
 
     bool HasOdom() const { return has_odom_; }
@@ -77,8 +79,23 @@ class OdomGuard {
     bool IsSlipping(double gyro_z, double thresh = 0.12) const {
         return has_odom_ && healthy_ && std::fabs(last_vw_ - gyro_z) > thresh;
     }
+    bool IsSlippingAt(double t, double gyro_z, double thresh = 0.12) const {
+        return has_odom_ && healthy_ &&
+               ((std::fabs(last_vw_ - gyro_z) > thresh) || (t < long_slip_until_) || stalled_spin_);
+    }
+    double SlipNoiseScale(double t, double gyro_z, double thresh = 0.12) const {
+        const double r = (has_odom_ && healthy_ && std::fabs(last_vw_ - gyro_z) > thresh)
+                             ? rot_slip_scale_
+                             : 1.0;
+        const double l = (t < long_slip_until_ || stalled_spin_) ? long_slip_scale_ : 1.0;
+        return std::max(r, l);
+    }
+    bool IsStalledSpin() const { return stalled_spin_; }
     bool RecentlySlipped(double t_now, double window_sec = 2.0) const {
         return (t_now - last_slip_time_) < window_sec;
+    }
+    bool RecentlyLongSlipped(double t_now, double window_sec = 2.5) const {
+        return (t_now - last_long_slip_time_) < window_sec;
     }
     bool IsFreshAndHealthy(double t_now, double max_age = 0.5) const {
         return has_odom_ && healthy_ && (t_now - last_time_) < max_age;
@@ -103,13 +120,32 @@ class OdomGuard {
     int GetSegmentSamples() const { return seg_samples_; }
 
    private:
+    struct VelSample {
+        double t = 0.0;
+        double vx = 0.0;
+        double imu_dv = 0.0;
+        VelSample() = default;
+        VelSample(double t_, double vx_, double dv_) : t(t_), vx(vx_), imu_dv(dv_) {}
+    };
+
     bool has_odom_ = false;
     bool healthy_ = true;
     double last_time_ = 0.0;
     double last_vx_ = 0.0;
     double last_vw_ = 0.0;
     double last_slip_time_ = -1e9;
+    double last_long_slip_time_ = -1e9;
     int zero_fault_count_ = 0;
+
+    // 旋转/纵向瞬态打滑与顶死持续空转检测
+    double imu_dv_accum_ = 0.0;
+    double rot_slip_scale_ = 1.0;
+    double long_slip_scale_ = 1.0;
+    double long_slip_until_ = -1e9;
+    int long_dv_streak_ = 0;
+    int stall_spin_count_ = 0;
+    bool stalled_spin_ = false;
+    RingBuf<VelSample, 32> vel_win_;
 
     double odom_scale_ = 1.0;
     int scale_updates_ = 0;
@@ -126,6 +162,7 @@ class GnssGuard {
    public:
     void Reset();
     void AddGyroDeltaYaw(double dyaw) { accum_dyaw_ += dyaw; }
+    void UpdateRawFixSpeed(double t, const Vec3& body_pos, double max_robot_speed);
 
     bool OnAcceptedFix(double t, const Vec3& body_pos, double est_gnss_xy_std,
                        double max_robot_speed, OdomGuard& odom_guard,
@@ -136,12 +173,25 @@ class GnssGuard {
     bool IsFresh(double t_now, double max_age = 2.0) const {
         return has_fix_ && (t_now - last_fix_time_) < max_age;
     }
+    bool HasRawFixFresh(double t_now, double max_age = 2.0) const {
+        return has_raw_fix_ && (t_now - last_raw_fix_time_) < max_age;
+    }
+    double GetRawSpeed(double t_now) const {
+        return (has_raw_fix_ && (t_now - last_raw_fix_time_) < 2.5) ? raw_speed_ : recent_speed_;
+    }
     double GetRecentSpeed() const { return recent_speed_; }
     double GetObservedMaxSpeed() const { return observed_max_speed_; }
     int GetHeadingCount() const { return heading_count_; }
     void IncrementHeadingCount() { ++heading_count_; }
 
    private:
+    struct RawPosSample {
+        double t = 0.0;
+        Vec2 xy;
+        RawPosSample() = default;
+        RawPosSample(double t_, const Vec2& xy_) : t(t_), xy(xy_) {}
+    };
+
     void ResetAnchor(double t, const Vec3& pos, OdomGuard& odom_guard);
 
     bool has_fix_ = false;
@@ -149,6 +199,11 @@ class GnssGuard {
     Vec3 last_body_pos_;
     double recent_speed_ = 0.0;
     double observed_max_speed_ = 0.5;
+
+    bool has_raw_fix_ = false;
+    double last_raw_fix_time_ = 0.0;
+    double raw_speed_ = 0.0;
+    RingBuf<RawPosSample, 32> raw_speed_win_;
 
     bool anchor_valid_ = false;
     double anchor_time_ = 0.0;
@@ -176,7 +231,7 @@ class RtkConsistencyGuard {
     EvalResult Evaluate(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
                         double global_yaw, double local_yaw, bool yaw_locked,
                         bool is_static, bool is_float,
-                        bool odom_fresh_healthy, bool odom_scale_converged,
+                        bool odom_fresh_healthy, int odom_scale_updates,
                         const FilterOptions& options, bool odom_recently_slipped = false);
 
     void OnAccepted(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
@@ -247,6 +302,7 @@ class TrajectoryYawAligner {
 class StaticDetector {
    public:
     void Configure(double gyro_thresh = 0.035, double acce_thresh = 0.25);
+    void UpdateThresholds(double gyro_thresh, double acce_thresh);
     void Reset();
     bool Update(const Vec3& gyro_unbiased, const Vec3& acce_unbiased, double g_norm,
                 bool odom_fresh_healthy, double odom_vx, double odom_vw,
@@ -260,6 +316,55 @@ class StaticDetector {
     double acce_thresh_ = 0.25;
     int calm_count_ = 0;
     bool is_static_ = false;
+};
+
+/**
+ * GNSS 水平杆臂 (lx, ly) 在线 2x2 RLS 自标定器（转弯角速度激励，收敛后自动冻结）
+ */
+class LeverArmCalibrator {
+   public:
+    void Configure(const Vec3& init_lever, double prior_std = 0.35);
+    void ResetAnchor();
+    bool Update(double t, const Vec2& z_ant_xy, const Vec2& local_xy,
+                double global_yaw, double local_yaw, double gnss_xy_std);
+
+    const Vec3& GetLeverArm() const { return lever_; }
+    int GetUpdates() const { return updates_; }
+
+   private:
+    Vec3 lever_;
+    Mat2 P_ = Mat2::Identity() * (0.35 * 0.35);
+    int updates_ = 0;
+
+    bool has_anchor_ = false;
+    double anchor_t_ = 0.0;
+    Vec2 anchor_z_xy_;
+    Vec2 anchor_local_xy_;
+    double anchor_gyaw_ = 0.0;
+    double anchor_lyaw_ = 0.0;
+};
+
+/**
+ * 静止段 IMU 噪底 (gyro_var, acce_var) 与静止门限在线 Welford 自标定器
+ */
+class ImuNoiseCalibrator {
+   public:
+    void Reset();
+    void ResetBlock();
+    bool PushStaticSample(const Vec3& gyro, const Vec3& acce, double dt,
+                          double& gyro_thresh_out, double& acce_thresh_out,
+                          double& gyro_var_out, double& acce_var_out);
+
+   private:
+    int count_ = 0;
+    Vec3 mean_g_;
+    Vec3 m2_g_;
+    Vec3 mean_a_;
+    Vec3 m2_a_;
+
+    int blocks_ = 0;
+    double est_gyro_std_ = 0.0;
+    double est_acce_std_ = 0.0;
 };
 
 }  // namespace pose_fusion

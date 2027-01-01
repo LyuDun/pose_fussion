@@ -169,7 +169,16 @@ void OdomGuard::Reset() {
     last_vx_ = 0.0;
     last_vw_ = 0.0;
     last_slip_time_ = -1e9;
+    last_long_slip_time_ = -1e9;
     zero_fault_count_ = 0;
+    imu_dv_accum_ = 0.0;
+    rot_slip_scale_ = 1.0;
+    long_slip_scale_ = 1.0;
+    long_slip_until_ = -1e9;
+    long_dv_streak_ = 0;
+    stall_spin_count_ = 0;
+    stalled_spin_ = false;
+    vel_win_.clear();
     odom_scale_ = 1.0;
     scale_updates_ = 0;
     seg_dist_ = 0.0;
@@ -177,8 +186,15 @@ void OdomGuard::Reset() {
     seg_samples_ = 0;
 }
 
+void OdomGuard::AccumulateImuAccelX(double dt, double lin_ax_body) {
+    if (dt > 0.0 && dt < 0.25 && std::isfinite(lin_ax_body)) {
+        imu_dv_accum_ += lin_ax_body * dt;
+    }
+}
+
 void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
-                       double recent_gnss_speed, bool imu_calm) {
+                       double recent_gnss_speed, bool gnss_fresh, bool imu_calm,
+                       double slip_vw_thresh, double long_dv_thresh) {
     if (std::fabs(vx) < 0.005 && std::fabs(vw) < 0.005) {
         if (imu_calm && std::fabs(last_gyro_z) < 0.05) {
             zero_fault_count_ = 0;
@@ -196,15 +212,73 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
         healthy_ = true;
     }
 
-    if (healthy_ && std::fabs(vw - last_gyro_z) > 0.12) {
+    // 1) 旋转打滑检测：轮速偏航角速度 vs 陀螺仪 Z 轴
+    const double vw_err = std::fabs(vw - last_gyro_z);
+    if (healthy_ && vw_err > slip_vw_thresh) {
         last_slip_time_ = t;
+        rot_slip_scale_ = Clamp(3.0 + 15.0 * (vw_err - slip_vw_thresh), 3.0, 20.0);
+    } else {
+        rot_slip_scale_ = 1.0;
+    }
+
+    // 2) IMU-Odom 纵向瞬态空转/抱死检测（无需 GNSS 即可工作）
+    if (!vel_win_.empty()) {
+        const double bt = vel_win_.back().t;
+        if (t < bt - 0.5 || (t - bt) > 1.0) {
+            vel_win_.clear();
+            long_dv_streak_ = 0;
+        }
+    }
+    vel_win_.push_back(VelSample(t, vx, imu_dv_accum_));
+    while (vel_win_.size() > 1 && (t - vel_win_.front().t) > 0.50) {
+        vel_win_.pop_front();
+    }
+    if (healthy_ && vel_win_.size() >= 2 && (t - vel_win_.front().t) >= 0.25) {
+        const double dv_odom = odom_scale_ * (vx - vel_win_.front().vx);
+        const double dv_imu = imu_dv_accum_ - vel_win_.front().imu_dv;
+        const double dv_err = std::fabs(dv_odom - dv_imu);
+        if (dv_err > long_dv_thresh) {
+            ++long_dv_streak_;
+            if (long_dv_streak_ >= 2) {
+                long_slip_until_ = std::max(long_slip_until_, t + 1.5);
+                last_slip_time_ = t;
+                last_long_slip_time_ = t;
+                const double s = Clamp(6.0 + 12.0 * (dv_err / long_dv_thresh - 1.0), 6.0, 25.0);
+                long_slip_scale_ = std::max(long_slip_scale_, s);
+            }
+        } else {
+            long_dv_streak_ = 0;
+        }
+    }
+
+    // 3) 持续顶死/湿滑草地纵向空转检测（结合 GNSS 真实地速，防止打滑轮速反杀真 RTK）
+    const double abs_v_odom = std::fabs(odom_scale_ * vx);
+    if (healthy_ && gnss_fresh && abs_v_odom > 0.20) {
+        if (recent_gnss_speed < 0.30 * abs_v_odom && (abs_v_odom - recent_gnss_speed) > 0.25) {
+            if (stall_spin_count_ < 100) ++stall_spin_count_;
+            if (stall_spin_count_ >= 12) {
+                stalled_spin_ = true;
+                long_slip_until_ = std::max(long_slip_until_, t + 2.0);
+                last_slip_time_ = t;
+                last_long_slip_time_ = t;
+                long_slip_scale_ = 25.0;
+            }
+        } else if (recent_gnss_speed >= 0.45 * abs_v_odom) {
+            stall_spin_count_ = 0;
+            stalled_spin_ = false;
+        }
+    } else if (abs_v_odom < 0.12 || !gnss_fresh) {
+        stall_spin_count_ = 0;
+        stalled_spin_ = false;
+    }
+
+    if (t >= long_slip_until_ && !stalled_spin_) {
+        long_slip_scale_ = 1.0;
     }
 
     if (has_odom_ && healthy_) {
         const double dt = t - last_time_;
         if (dt > 0.0 && dt < 0.5) seg_dist_ += last_vx_ * dt;
-    }
-    if (healthy_) {
         seg_vx_sum_ += vx;
         ++seg_samples_;
     }
@@ -216,10 +290,13 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
 }
 
 void OdomGuard::UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx) {
-    if (!healthy_ || std::fabs(avg_odom_vx) <= 0.08 || std::fabs(dist_odom_raw) <= 0.25) return;
-    const double s_meas = Clamp(dist_gnss_xy / std::fabs(dist_odom_raw), 0.5, 2.0);
+    if (!healthy_ || RecentlyLongSlipped(last_time_, 3.0) || stalled_spin_ ||
+        std::fabs(avg_odom_vx) <= 0.08 || std::fabs(dist_odom_raw) <= 0.25) {
+        return;
+    }
+    const double s_meas = Clamp(dist_gnss_xy / std::fabs(dist_odom_raw), 0.45, 2.2);
     const double gain = (scale_updates_ < 10) ? 0.25 : 0.06;
-    odom_scale_ = Clamp(odom_scale_ + gain * (s_meas - odom_scale_), 0.6, 1.8);
+    odom_scale_ = Clamp(odom_scale_ + gain * (s_meas - odom_scale_), 0.5, 2.0);
     ++scale_updates_;
 }
 
@@ -231,11 +308,36 @@ void GnssGuard::Reset() {
     last_body_pos_.SetZero();
     recent_speed_ = 0.0;
     observed_max_speed_ = 0.5;
+    has_raw_fix_ = false;
+    last_raw_fix_time_ = 0.0;
+    raw_speed_ = 0.0;
+    raw_speed_win_.clear();
     anchor_valid_ = false;
     anchor_time_ = 0.0;
     anchor_pos_.SetZero();
     accum_dyaw_ = 0.0;
     heading_count_ = 0;
+}
+
+void GnssGuard::UpdateRawFixSpeed(double t, const Vec3& body_pos, double max_robot_speed) {
+    if (has_raw_fix_ && (t < last_raw_fix_time_ - 0.5 || (t - last_raw_fix_time_) > 5.0)) {
+        raw_speed_win_.clear();
+        raw_speed_ = 0.0;
+    }
+    const Vec2 xy = body_pos.Head2();
+    raw_speed_win_.push_back(RawPosSample(t, xy));
+    while (raw_speed_win_.size() > 2 && (t - raw_speed_win_.front().t) > 1.5) {
+        raw_speed_win_.pop_front();
+    }
+    const double dt_w = t - raw_speed_win_.front().t;
+    if (raw_speed_win_.size() >= 2 && dt_w >= 0.6) {
+        const double spd = (xy - raw_speed_win_.front().xy).Norm() / dt_w;
+        if (std::isfinite(spd) && spd <= max_robot_speed * 1.2) {
+            raw_speed_ = has_raw_fix_ ? (0.5 * raw_speed_ + 0.5 * spd) : spd;
+        }
+    }
+    last_raw_fix_time_ = t;
+    has_raw_fix_ = true;
 }
 
 void GnssGuard::ResetAnchor(double t, const Vec3& pos, OdomGuard& odom_guard) {
@@ -359,7 +461,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     double t, const Vec3& gnss_body_pos, const Vec3& local_p,
     double global_yaw, double local_yaw, bool yaw_locked,
     bool is_static, bool is_float,
-    bool odom_fresh_healthy, bool odom_scale_converged,
+    bool odom_fresh_healthy, int odom_scale_updates,
     const FilterOptions& options, bool odom_recently_slipped) {
     EvalResult res;
     if (!options.enable_rtk_consistency_guard) return res;
@@ -434,7 +536,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     const Vec2 dp_loc_g = RotateLocalToGlobal(l_xy - last_clean_local_.Head2());
     const double d_loc = dp_loc_g.Norm();
     const double err_short = (dp_gnss - dp_loc_g).Norm();
-    const double scale_margin = odom_scale_converged ? 0.18 : 0.35;
+    const double scale_margin = (odom_scale_updates >= 5) ? 0.18 : ((odom_scale_updates >= 3) ? 0.35 : 0.55);
     const double tol_short = std::max(0.20, scale_margin * d_loc + 0.08 * std::min(dt_clean, 5.0));
 
     double err_long = 0.0;
@@ -445,7 +547,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         if (dt_long >= 1.5 && dt_long <= 30.0) {
             const Vec2 dpg_long = g_xy - ref.gnss_xy;
             const Vec2 dpl_long = RotateLocalToGlobal(l_xy - ref.local_xy);
-            const double long_margin = odom_scale_converged ? 0.08 : 0.35;
+            const double long_margin = (odom_scale_updates >= 5) ? 0.08 : ((odom_scale_updates >= 3) ? 0.35 : 0.55);
             err_long = (dpg_long - dpl_long).Norm();
             tol_long = std::max(0.20, long_margin * dpl_long.Norm() + 0.012 * dt_long);
         }
@@ -619,6 +721,11 @@ void StaticDetector::Configure(double gyro_thresh, double acce_thresh) {
     Reset();
 }
 
+void StaticDetector::UpdateThresholds(double gyro_thresh, double acce_thresh) {
+    gyro_thresh_ = Clamp(gyro_thresh, 0.025, 0.08);
+    acce_thresh_ = Clamp(acce_thresh, 0.20, 0.60);
+}
+
 void StaticDetector::Reset() {
     calm_count_ = 0;
     is_static_ = false;
@@ -641,6 +748,203 @@ bool StaticDetector::Update(const Vec3& gyro_unbiased, const Vec3& acce_unbiased
     const bool gnss_static = odom_fresh_healthy || !gnss_fresh || (gnss_speed < 0.08);
     is_static_ = (calm_count_ >= 8) && odom_static && gnss_static;
     return is_static_;
+}
+
+// ===================== LeverArmCalibrator =====================
+
+namespace {
+
+inline Mat2 Rot2D(double yaw) {
+    const double c = std::cos(yaw), s = std::sin(yaw);
+    Mat2 R;
+    R(0, 0) = c;
+    R(0, 1) = -s;
+    R(1, 0) = s;
+    R(1, 1) = c;
+    return R;
+}
+
+}  // namespace
+
+void LeverArmCalibrator::Configure(const Vec3& init_lever, double prior_std) {
+    lever_ = init_lever;
+    const double ps = std::max(0.05, prior_std);
+    P_ = Mat2::Identity() * (ps * ps);
+    updates_ = 0;
+    has_anchor_ = false;
+}
+
+void LeverArmCalibrator::ResetAnchor() {
+    has_anchor_ = false;
+}
+
+bool LeverArmCalibrator::Update(double t, const Vec2& z_ant_xy, const Vec2& local_xy,
+                                double global_yaw, double local_yaw, double gnss_xy_std) {
+    // 已充分收敛则冻结，避免稳态噪声扰动
+    if (updates_ >= 24 && P_(0, 0) < 0.012 * 0.012 && P_(1, 1) < 0.012 * 0.012) {
+        return false;
+    }
+
+    if (!has_anchor_) {
+        has_anchor_ = true;
+        anchor_t_ = t;
+        anchor_z_xy_ = z_ant_xy;
+        anchor_local_xy_ = local_xy;
+        anchor_gyaw_ = global_yaw;
+        anchor_lyaw_ = local_yaw;
+        return false;
+    }
+
+    const double dt = t - anchor_t_;
+    const double dloc = (local_xy - anchor_local_xy_).Norm();
+    const double dyaw = WrapToPi(global_yaw - anchor_gyaw_);
+    if (dt < 0.0 || dt > 6.0 || dloc > 3.0) {
+        anchor_t_ = t;
+        anchor_z_xy_ = z_ant_xy;
+        anchor_local_xy_ = local_xy;
+        anchor_gyaw_ = global_yaw;
+        anchor_lyaw_ = local_yaw;
+        return false;
+    }
+
+    if (std::fabs(dyaw) < 30.0 * kDeg2Rad || dt < 0.4) {
+        return false;
+    }
+
+    const double psi1 = WrapToPi(anchor_gyaw_ - anchor_lyaw_);
+    const double psi2 = WrapToPi(global_yaw - local_yaw);
+    const double psi = WrapToPi(psi1 + 0.5 * WrapToPi(psi2 - psi1));
+    const Mat2 R_gl = Rot2D(psi);
+    const Vec2 d_local = local_xy - anchor_local_xy_;
+    const Vec2 dp_body(R_gl(0, 0) * d_local.x + R_gl(0, 1) * d_local.y,
+                       R_gl(1, 0) * d_local.x + R_gl(1, 1) * d_local.y);
+    const Vec2 y = (z_ant_xy - anchor_z_xy_) - dp_body;
+
+    const Mat2 R1 = Rot2D(anchor_gyaw_);
+    const Mat2 R2 = Rot2D(global_yaw);
+    Mat2 H;
+    for (int r = 0; r < 2; ++r) {
+        for (int c = 0; c < 2; ++c) H(r, c) = R2(r, c) - R1(r, c);
+    }
+
+    const double r_std = std::max(0.04, gnss_xy_std) + 0.05 * dloc;
+    const Mat2 R_mat = Mat2::Identity() * (r_std * r_std);
+    const Vec2 innov(y.x - (H(0, 0) * lever_.x + H(0, 1) * lever_.y),
+                     y.y - (H(1, 0) * lever_.x + H(1, 1) * lever_.y));
+
+    const Mat2 PHt = P_ * H.Transpose();
+    const Mat2 S = H * PHt + R_mat;
+    Mat2 S_inv;
+    if (!S.AllFinite() || !Invert2(S, S_inv, 1e-18)) {
+        anchor_t_ = t;
+        anchor_z_xy_ = z_ant_xy;
+        anchor_local_xy_ = local_xy;
+        anchor_gyaw_ = global_yaw;
+        anchor_lyaw_ = local_yaw;
+        return false;
+    }
+
+    const double d2 = innov.x * (S_inv(0, 0) * innov.x + S_inv(0, 1) * innov.y) +
+                      innov.y * (S_inv(1, 0) * innov.x + S_inv(1, 1) * innov.y);
+    if (!std::isfinite(d2) || d2 > 16.0) {
+        anchor_t_ = t;
+        anchor_z_xy_ = z_ant_xy;
+        anchor_local_xy_ = local_xy;
+        anchor_gyaw_ = global_yaw;
+        anchor_lyaw_ = local_yaw;
+        return false;
+    }
+
+    const Mat2 K = PHt * S_inv;
+    double dlx = K(0, 0) * innov.x + K(0, 1) * innov.y;
+    double dly = K(1, 0) * innov.x + K(1, 1) * innov.y;
+    const double dnorm = std::hypot(dlx, dly);
+    if (dnorm > 0.12) {
+        const double sc = 0.12 / dnorm;
+        dlx *= sc;
+        dly *= sc;
+    }
+
+    lever_.x = Clamp(lever_.x + dlx, -1.5, 1.5);
+    lever_.y = Clamp(lever_.y + dly, -1.5, 1.5);
+
+    // Joseph 对称更新保证 P_ 正定
+    const Mat2 I_KH = Mat2::Identity() - K * H;
+    Mat2 P_new = I_KH * P_ * I_KH.Transpose() + K * R_mat * K.Transpose();
+    const double off = 0.5 * (P_new(0, 1) + P_new(1, 0));
+    P_new(0, 1) = off;
+    P_new(1, 0) = off;
+    if (P_new.AllFinite()) P_ = P_new;
+
+    ++updates_;
+    anchor_t_ = t;
+    anchor_z_xy_ = z_ant_xy;
+    anchor_local_xy_ = local_xy;
+    anchor_gyaw_ = global_yaw;
+    anchor_lyaw_ = local_yaw;
+    return true;
+}
+
+// ===================== ImuNoiseCalibrator =====================
+
+void ImuNoiseCalibrator::Reset() {
+    ResetBlock();
+    blocks_ = 0;
+    est_gyro_std_ = 0.0;
+    est_acce_std_ = 0.0;
+}
+
+void ImuNoiseCalibrator::ResetBlock() {
+    count_ = 0;
+    mean_g_.SetZero();
+    m2_g_.SetZero();
+    mean_a_.SetZero();
+    m2_a_.SetZero();
+}
+
+bool ImuNoiseCalibrator::PushStaticSample(const Vec3& gyro, const Vec3& acce, double dt,
+                                          double& gyro_thresh_out, double& acce_thresh_out,
+                                          double& gyro_var_out, double& acce_var_out) {
+    if (!gyro.AllFinite() || !acce.AllFinite()) return false;
+
+    ++count_;
+    const double inv_n = 1.0 / static_cast<double>(count_);
+    const Vec3 dg1 = gyro - mean_g_;
+    mean_g_ += dg1 * inv_n;
+    const Vec3 dg2 = gyro - mean_g_;
+    m2_g_.x += dg1.x * dg2.x;
+    m2_g_.y += dg1.y * dg2.y;
+    m2_g_.z += dg1.z * dg2.z;
+
+    const Vec3 da1 = acce - mean_a_;
+    mean_a_ += da1 * inv_n;
+    const Vec3 da2 = acce - mean_a_;
+    m2_a_.x += da1.x * da2.x;
+    m2_a_.y += da1.y * da2.y;
+    m2_a_.z += da1.z * da2.z;
+
+    if (count_ < 40) return false;
+
+    const double denom = static_cast<double>(count_ - 1);
+    const double g_std = std::sqrt((m2_g_.x + m2_g_.y + m2_g_.z) / denom);
+    const double a_std = std::sqrt((m2_a_.x + m2_a_.y + m2_a_.z) / denom);
+    ResetBlock();
+
+    if (!std::isfinite(g_std) || !std::isfinite(a_std) || g_std > 0.04 || a_std > 0.35) {
+        return false;
+    }
+
+    const double alpha = (blocks_ < 3) ? 0.65 : 0.90;
+    est_gyro_std_ = (blocks_ == 0) ? g_std : (alpha * est_gyro_std_ + (1.0 - alpha) * g_std);
+    est_acce_std_ = (blocks_ == 0) ? a_std : (alpha * est_acce_std_ + (1.0 - alpha) * a_std);
+    ++blocks_;
+
+    gyro_thresh_out = Clamp(5.0 * est_gyro_std_, 0.025, 0.08);
+    acce_thresh_out = Clamp(5.0 * est_acce_std_, 0.20, 0.60);
+    const double eff_dt = Clamp(dt, 0.002, 0.1);
+    gyro_var_out = Clamp(3.0 * est_gyro_std_ * std::sqrt(eff_dt), 0.015, 0.06);
+    acce_var_out = Clamp(3.0 * est_acce_std_ * std::sqrt(eff_dt), 0.12, 0.40);
+    return true;
 }
 
 }  // namespace pose_fusion

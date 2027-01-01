@@ -382,6 +382,36 @@ def main():
         eff_skip = find_post_lock_row(ip, 1.5, after_time=t_start)
         summarize(label, load_output(op), None, eval_gnss_metrics(ip, load_output(op), lever_arm=lever, skip_rows_before=eff_skip), diag)
 
+    print("\n================ SUITE D: WHEEL SLIP & STALLED SPIN RESILIENCE ================")
+    slip_cases = [
+        ("6-24-2 stalled spin 20s", "6-24-2.txt", 200, 220, ["--inject-wheel-slip", "200", "220", "0.6", "0"]),
+        ("6-6-2  drive slip 15s", "6-6-2.txt", 150, 165, ["--inject-wheel-slip", "150", "165", "0.6", "0"]),
+        ("6-6-2  rot slip 10s", "6-6-2.txt", 150, 160, ["--inject-wheel-slip", "150", "160", "0", "0.5"]),
+        ("6-24-2 wheel lockup 5s", "6-24-2.txt", 700, 705, ["--inject-wheel-lock", "700", "705"]),
+    ]
+    for label, ds, t0, t1, extra in slip_cases:
+        ip = os.path.join(DATA_DIR, ds)
+        safe = "".join(ch if ch.isalnum() else "_" for ch in label)
+        op, _, diag = run_case(ip, f"D_{safe}.txt", extra_args=extra)
+        we = eval_window_error(ip, load_output(op), t0, t1)
+        if we:
+            print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
+
+    print("\n================ SUITE E: ONLINE AUTO-CALIBRATION ================")
+    calib_cases = [
+        ("6-6-2  lever(0,0)->auto", "6-6-2.txt", ["--lever-arm", "0", "0", "0"]),
+        ("6-24-2 lever(+.3,-.25)->auto", "6-24-2.txt", ["--lever-arm", "0.30", "-0.25", "0"]),
+        ("6-13-1 lever(0,0)->auto", "6-13-1.txt", ["--lever-arm", "0", "0", "0"]),
+        ("6-6-2  odom*1.45 autoscale", "6-6-2.txt", ["--scale-odom", "1.45"]),
+        ("6-6-2  odom*0.70 autoscale", "6-6-2.txt", ["--scale-odom", "0.70"]),
+    ]
+    for label, ds, extra in calib_cases:
+        ip = os.path.join(DATA_DIR, ds)
+        safe = "".join(ch if ch.isalnum() else "_" for ch in label)
+        op, _, diag = run_case(ip, f"E_{safe}.txt", extra_args=extra)
+        out = load_output(op)
+        summarize(label, out, None, eval_gnss_metrics(ip, out), diag)
+
 
 if __name__ == "__main__":
     main()

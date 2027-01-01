@@ -37,6 +37,10 @@ class RIEKF {
 
     void SnapYaw(double new_yaw_rad, double new_yaw_std = 0.15);
     void ResetPosVel(const Vec3& new_p, const Vec3& new_v);
+    void SetImuNoise(double gyro_var, double acce_var) {
+        options_.gyro_var = gyro_var;
+        options_.acce_var = acce_var;
+    }
 
     PoseState State() const {
         PoseState s;
@@ -62,6 +66,8 @@ class RIEKF {
     double GetOdomVxStd() const { return std::sqrt(r_odom_vx_); }
     double GetMagStd() const { return std::sqrt(r_mag_); }
     double GetEstImuDt() const { return est_imu_dt_; }
+    double GetGyroVar() const { return options_.gyro_var; }
+    double GetAcceVar() const { return options_.acce_var; }
     const FilterOptions& Options() const { return options_; }
 
    private:

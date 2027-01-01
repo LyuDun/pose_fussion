@@ -36,6 +36,12 @@ int main(int argc, char** argv) {
     bool has_gnss_multipath = false;
     double mp_t0 = 0.0, mp_t1 = 0.0, mp_amp = 0.0;
 
+    bool has_wheel_slip = false;
+    double slip_t0 = 0.0, slip_t1 = 0.0, slip_vx_add = 0.0, slip_vw_add = 0.0;
+
+    bool has_wheel_lock = false;
+    double lock_t0 = 0.0, lock_t1 = 0.0;
+
     std::string local_out_path;
 
     for (int i = 1; i < argc; ++i) {
@@ -48,6 +54,9 @@ int main(int argc, char** argv) {
             cfg.use_mag = false;
         } else if (arg == "--no-odom") {
             cfg.use_odom = false;
+        } else if (arg == "--no-auto-calib") {
+            cfg.auto_calibrate_lever_arm = false;
+            cfg.auto_calibrate_imu_noise = false;
         } else if (arg == "--lever-arm" && i + 3 < argc) {
             cfg.gnss_lever_arm.x = std::atof(argv[++i]);
             cfg.gnss_lever_arm.y = std::atof(argv[++i]);
@@ -84,6 +93,16 @@ int main(int argc, char** argv) {
             mp_t0 = std::atof(argv[++i]);
             mp_t1 = std::atof(argv[++i]);
             mp_amp = std::atof(argv[++i]);
+        } else if (arg == "--inject-wheel-slip" && i + 4 < argc) {
+            has_wheel_slip = true;
+            slip_t0 = std::atof(argv[++i]);
+            slip_t1 = std::atof(argv[++i]);
+            slip_vx_add = std::atof(argv[++i]);
+            slip_vw_add = std::atof(argv[++i]);
+        } else if (arg == "--inject-wheel-lock" && i + 2 < argc) {
+            has_wheel_lock = true;
+            lock_t0 = std::atof(argv[++i]);
+            lock_t1 = std::atof(argv[++i]);
         } else if (arg == "--local-out" && i + 1 < argc) {
             local_out_path = argv[++i];
         } else {
@@ -158,6 +177,14 @@ int main(int argc, char** argv) {
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec) {
+                    if (has_wheel_slip && t >= slip_t0 && t <= slip_t1) {
+                        ovx += slip_vx_add;
+                        ovw += slip_vw_add;
+                    }
+                    if (has_wheel_lock && t >= lock_t0 && t <= lock_t1) {
+                        ovx = 0.0;
+                        ovw = 0.0;
+                    }
                     const pose_fusion::OdomData d(t, ovx * odom_scale_inject, ovw);
                     if (bench_mode) {
                         const auto t0 = std::chrono::steady_clock::now();
@@ -283,9 +310,12 @@ int main(int argc, char** argv) {
         std::printf("max_x:% .3f min_x:% .3f max_y:% .3f min_y:% .3f\n", max_x, min_x, max_y, min_y);
     }
     std::printf("diag mode=%d yaw_lock=%d dt=%.4fs odom_scale=%.3f gnss_std=%.3fm odom_std=%.3fm/s "
-                "mag_std=%.3frad max_spd=%.2fm/s rtk_hdg=%d mag_dist=%d\n",
+                "mag_std=%.3frad max_spd=%.2fm/s rtk_hdg=%d mag_dist=%d "
+                "lever=(%.3f,%.3f)[%d] imu_q=(%.3f,%.3f) slip=%d\n",
                 static_cast<int>(h.mode), h.yaw_locked ? 1 : 0, h.est_imu_dt, h.odom_scale,
                 h.est_gnss_xy_std, h.est_odom_vx_std, h.est_mag_std, h.observed_max_speed,
-                h.rtk_heading_count, h.mag_disturbed ? 1 : 0);
+                h.rtk_heading_count, h.mag_disturbed ? 1 : 0,
+                h.est_lever_arm.x, h.est_lever_arm.y, h.lever_arm_updates,
+                h.est_gyro_var, h.est_acce_var, h.wheel_slipping ? 1 : 0);
     return 0;
 }

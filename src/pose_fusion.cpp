@@ -16,6 +16,8 @@ void PoseFusion::Reset() {
     rtk_guard_.Reset();
     traj_aligner_.Reset();
     static_detector_.Reset();
+    lever_cal_.Configure(config_.gnss_lever_arm, options_.lever_arm_prior_std);
+    imu_noise_cal_.Reset();
 
     inited_ = false;
     yaw_locked_ = false;
@@ -57,6 +59,8 @@ void PoseFusion::DynamicInit(const ImuData& first_imu) {
     rtk_guard_.Reset();
     traj_aligner_.Reset();
     static_detector_.Configure(0.035, 0.25);
+    lever_cal_.Configure(config_.gnss_lever_arm, options_.lever_arm_prior_std);
+    imu_noise_cal_.Reset();
 
     init_time_ = first_imu.t;
     last_imu_time_ = first_imu.t;
@@ -116,6 +120,8 @@ void PoseFusion::ProcessImu(const ImuData& imu) {
         const double dyaw = last_unbiased_gz_ * dt;
         gyro_accum_yaw_ += dyaw;
         gnss_guard_.AddGyroDeltaYaw(dyaw);
+        const Vec3 a_b_lin = acce_unbiased + local_filter_.GetR().Inverse() * local_filter_.GetGravity();
+        odom_guard_.AccumulateImuAccelX(dt, a_b_lin.x);
     }
 
     const bool odom_ok = config_.use_odom && odom_guard_.IsFreshAndHealthy(imu.t, 0.5);
@@ -127,19 +133,31 @@ void PoseFusion::ProcessImu(const ImuData& imu) {
         gnss_ok, gnss_guard_.GetRecentSpeed(), lin_acce_norm);
 
     if (is_static) {
+        if (config_.auto_calibrate_imu_noise) {
+            double g_th = 0.0, a_th = 0.0, g_var = 0.0, a_var = 0.0;
+            if (imu_noise_cal_.PushStaticSample(imu.gyro, imu.acce, global_filter_.GetEstImuDt(),
+                                                g_th, a_th, g_var, a_var)) {
+                static_detector_.UpdateThresholds(g_th, a_th);
+                global_filter_.SetImuNoise(g_var, a_var);
+                local_filter_.SetImuNoise(g_var, a_var);
+            }
+        }
         global_filter_.ObserveZeroVelocity();
         global_filter_.ObserveZeroAngularRate(imu.gyro);
         local_filter_.ObserveZeroVelocity();
         local_filter_.ObserveZeroAngularRate(imu.gyro);
-    } else if (!odom_ok && dt > 0.0) {
-        // 采样率无关 NHC（归一化到等效 25 Hz 连续时间信息强度，兼容 25/50/100/400 Hz IMU）
-        const double rate_scale = std::sqrt(Clamp(0.04 / dt, 1.0, 25.0));
-        const double lat_s = options_.nhc_lat_noise * rate_scale;
-        const double vert_s = options_.nhc_vert_noise * rate_scale;
-        if (yaw_locked_) {
-            global_filter_.ObserveNonHolonomic(lat_s, vert_s);
+    } else {
+        imu_noise_cal_.ResetBlock();
+        if (!odom_ok && dt > 0.0) {
+            // 采样率无关 NHC（归一化到等效 25 Hz 连续时间信息强度，兼容 25/50/100/400 Hz IMU）
+            const double rate_scale = std::sqrt(Clamp(0.04 / dt, 1.0, 25.0));
+            const double lat_s = options_.nhc_lat_noise * rate_scale;
+            const double vert_s = options_.nhc_vert_noise * rate_scale;
+            if (yaw_locked_) {
+                global_filter_.ObserveNonHolonomic(lat_s, vert_s);
+            }
+            local_filter_.ObserveNonHolonomic(lat_s, vert_s);
         }
-        local_filter_.ObserveNonHolonomic(lat_s, vert_s);
     }
 
     UpdateMode(imu.t);
@@ -150,21 +168,30 @@ void PoseFusion::ProcessImu(const ImuData& imu) {
 void PoseFusion::ProcessOdom(const OdomData& odom) {
     if (!inited_ || !std::isfinite(odom.t) || !std::isfinite(odom.vx) || !std::isfinite(odom.vw)) return;
 
+    const bool gnss_raw_fresh = config_.use_gnss && gnss_guard_.HasRawFixFresh(odom.t, 2.0);
     odom_guard_.Update(odom.t, odom.vx, odom.vw, last_unbiased_gz_,
-                       gnss_guard_.GetRecentSpeed(), static_detector_.IsImuCalm());
+                       gnss_guard_.GetRawSpeed(odom.t), gnss_raw_fresh,
+                       static_detector_.IsImuCalm(),
+                       options_.odom_slip_vw_thresh, options_.odom_long_dv_thresh);
     last_sensor_time_ = odom.t;
 
     if (!config_.use_odom || !odom_guard_.IsHealthy()) return;
 
     const double scale = odom_guard_.GetScale();
-    const bool is_slipping = odom_guard_.IsSlipping(last_unbiased_gz_, options_.odom_slip_vw_thresh);
-    const double slip_noise = is_slipping ? 4.0 : 1.0;
-    const bool allow_adapt = !is_slipping;
+    const double slip_noise = odom_guard_.SlipNoiseScale(odom.t, last_unbiased_gz_, options_.odom_slip_vw_thresh);
+    const bool allow_adapt = (slip_noise <= 1.05);
 
-    if (yaw_locked_ || !config_.use_gnss) {
-        global_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt);
+    if (odom_guard_.IsStalledSpin()) {
+        // 持续顶死/湿滑空转：隔离全局层轮速；有新鲜 GNSS 时同步隔离局部层，避免打滑反杀真 RTK
+        if (!gnss_raw_fresh) {
+            local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, false);
+        }
+    } else {
+        if (yaw_locked_ || !config_.use_gnss) {
+            global_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt);
+        }
+        local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt);
     }
-    local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt);
 
     UpdateMode(odom.t);
     global_state_ = global_filter_.State();
@@ -225,10 +252,12 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
     const bool is_float = (gnss.status == GnssStatus::FLOAT);
     if (!is_fixed && !(is_float && options_.use_gnss_float)) return;
 
+    const Vec3 eff_lever = config_.auto_calibrate_lever_arm ? lever_cal_.GetLeverArm() : config_.gnss_lever_arm;
+
     if (!geo_.HasOrigin()) {
         if (!is_fixed) return;
         geo_.SetOrigin(gnss.lat, gnss.lon, gnss.alt);
-        enu_bias_ = global_filter_.GetPos() + global_filter_.GetR() * config_.gnss_lever_arm;
+        enu_bias_ = global_filter_.GetPos() + global_filter_.GetR() * eff_lever;
     }
 
     Vec3 enu;
@@ -241,25 +270,35 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
     double gr = 0.0, gp = 0.0, global_yaw = 0.0;
     global_filter_.GetR().ToRPY(gr, gp, global_yaw);
 
-    const Vec3 body_pos_pre = z_ant - global_filter_.GetR() * config_.gnss_lever_arm;
+    const Vec3 body_pos_pre = z_ant - global_filter_.GetR() * eff_lever;
+    if (is_fixed) {
+        gnss_guard_.UpdateRawFixSpeed(gnss.t, body_pos_pre, config_.max_robot_speed);
+    }
     const bool odom_fresh_healthy = config_.use_odom && odom_guard_.IsFreshAndHealthy(gnss.t, 1.0);
-    const bool odom_scale_converged = (odom_guard_.GetScaleUpdates() >= 5);
+    const bool odom_recent_slip = odom_guard_.RecentlySlipped(gnss.t, 2.5);
+    const bool odom_recent_long_slip = odom_guard_.RecentlyLongSlipped(gnss.t, 2.5);
 
     const RtkConsistencyGuard::EvalResult rtk_eval = rtk_guard_.Evaluate(
         gnss.t, body_pos_pre, local_p, global_yaw, local_yaw, yaw_locked_,
-        static_detector_.IsStatic(), is_float, odom_fresh_healthy, odom_scale_converged,
-        options_, odom_guard_.RecentlySlipped(gnss.t, 2.0));
-    if (!rtk_eval.accept) return;
+        static_detector_.IsStatic(), is_float, odom_fresh_healthy, odom_guard_.GetScaleUpdates(),
+        options_, odom_recent_slip);
+    if (!rtk_eval.accept) {
+        if (odom_recent_long_slip || !odom_fresh_healthy) lever_cal_.ResetAnchor();
+        return;
+    }
 
     const bool accepted = global_filter_.ObserveGps(
-        z_ant, gnss.t, config_.gnss_lever_arm, is_float, gnss_guard_.GetObservedMaxSpeed(),
+        z_ant, gnss.t, eff_lever, is_float, gnss_guard_.GetObservedMaxSpeed(),
         rtk_eval.extra_noise_scale, rtk_eval.allow_adapt, rtk_eval.max_pos_step, yaw_locked_);
-    if (!accepted) return;
+    if (!accepted) {
+        if (odom_recent_long_slip || !odom_fresh_healthy) lever_cal_.ResetAnchor();
+        return;
+    }
 
     last_sensor_time_ = gnss.t;
 
     if (is_fixed) {
-        const Vec3 body_pos = z_ant - global_filter_.GetR() * config_.gnss_lever_arm;
+        const Vec3 body_pos = z_ant - global_filter_.GetR() * eff_lever;
         double r = 0.0, p = 0.0, yaw = 0.0;
         global_filter_.GetR().ToRPY(r, p, yaw);
 
@@ -276,7 +315,7 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
                 config_.max_robot_speed, odom_guard_, yaw, !mag_init_seen_,
                 rtk_heading, rtk_hdg_std, seg_dist, seg_odom_dist, seg_mean_ovx);
 
-            if (seg_dist > 0.0 && std::fabs(seg_odom_dist) > 0.0) {
+            if (seg_dist > 0.0 && std::fabs(seg_odom_dist) > 0.0 && !odom_guard_.RecentlyLongSlipped(gnss.t, 3.0)) {
                 odom_guard_.UpdateScale(seg_dist, seg_odom_dist, seg_mean_ovx);
             }
 
@@ -304,7 +343,7 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
                 if (need_snap) {
                     global_filter_.SnapYaw(use_heading, use_std);
                     if (was_unlocked) {
-                        const Vec3 synced_p = z_ant - global_filter_.GetR() * config_.gnss_lever_arm;
+                        const Vec3 synced_p = z_ant - global_filter_.GetR() * eff_lever;
                         Vec3 synced_v = global_filter_.GetVel();
                         if (odom_fresh_healthy) {
                             synced_v = global_filter_.GetR() *
@@ -331,6 +370,16 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
         double pr = 0.0, pp = 0.0, post_yaw = 0.0;
         global_filter_.GetR().ToRPY(pr, pp, post_yaw);
         rtk_guard_.OnAccepted(gnss.t, body_pos, local_p, post_yaw, local_yaw, yaw_locked_, rtk_eval.is_clean);
+
+        if (config_.auto_calibrate_lever_arm && yaw_locked_ && odom_fresh_healthy &&
+            odom_guard_.GetScaleUpdates() >= 3 && !odom_recent_long_slip &&
+            global_filter_.GetGnssXyStd() < 0.08 &&
+            (rtk_eval.is_clean || lever_cal_.GetUpdates() < 5)) {
+            lever_cal_.Update(gnss.t, z_ant.Head2(), local_p.Head2(), post_yaw, local_yaw,
+                              global_filter_.GetGnssXyStd());
+        } else if (odom_recent_long_slip || !odom_fresh_healthy) {
+            lever_cal_.ResetAnchor();
+        }
     }
 
     UpdateMode(gnss.t);
@@ -346,8 +395,13 @@ HealthStatus PoseFusion::Health() const {
     st.gnss_ok = config_.use_gnss && gnss_guard_.IsFresh(last_sensor_time_, 2.0);
     st.is_static = static_detector_.IsStatic();
     st.yaw_locked = yaw_locked_;
+    st.wheel_slipping = odom_guard_.IsSlippingAt(last_sensor_time_, last_unbiased_gz_, options_.odom_slip_vw_thresh);
     st.odom_scale = odom_guard_.GetScale();
+    st.est_lever_arm = config_.auto_calibrate_lever_arm ? lever_cal_.GetLeverArm() : config_.gnss_lever_arm;
+    st.lever_arm_updates = lever_cal_.GetUpdates();
     st.est_imu_dt = global_filter_.GetEstImuDt();
+    st.est_gyro_var = global_filter_.GetGyroVar();
+    st.est_acce_var = global_filter_.GetAcceVar();
     st.est_gnss_xy_std = global_filter_.GetGnssXyStd();
     st.est_odom_vx_std = global_filter_.GetOdomVxStd();
     st.est_mag_std = global_filter_.GetMagStd();
