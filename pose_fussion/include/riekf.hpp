@@ -43,7 +43,8 @@ class RIEKF {
     bool ObserveGravity(const Vec3d& raw_acce, const Vec3d& omega);
 
     /// 车体坐标系轮速计 + NHC(vy=0, vz=0) 观测（对姿态误差完全不变）
-    bool ObserveWheelSpeed(const Odom& odom, double odom_scale = 1.0);
+    bool ObserveWheelSpeed(const Odom& odom, double odom_scale = 1.0,
+                           double extra_noise_scale = 1.0, bool allow_adapt = true);
 
     /// 无里程计/掉线时的弱非完整性约束 (vy=0, vz=0)
     bool ObserveNonHolonomic(double lat_noise, double vert_noise);
@@ -54,8 +55,10 @@ class RIEKF {
     /// 静止零角速度观测 (ZARU)
     bool ObserveZeroAngularRate(const Vec3d& raw_gyro);
 
-    /// GPS 位置观测（含杆臂外参、物理跳变野值拦截、Huber 平滑及 RA-EKF 自适应噪声）
-    bool ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, double max_expected_speed);
+    /// GPS 位置观测（含杆臂外参、物理跳变野值拦截、Huber 平滑、恢复步长限幅及 RA-EKF 自适应噪声）
+    bool ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, double max_expected_speed,
+                    double extra_noise_scale = 1.0, bool allow_adapt = true,
+                    double max_pos_step = -1.0, bool yaw_locked = true);
 
     /// 航向角观测（精确左扰动雅可比 + 可选 RA-EKF 自适应噪声）
     bool ObserveHeading(double heading_rad, double heading_noise, double max_innov_rad = M_PI,
@@ -67,6 +70,9 @@ class RIEKF {
 
     /// 大航向误差冷启动锁定：原地旋转 R 与 v（不移动 p），并重置 yaw 协方差
     void SnapYaw(double new_yaw_rad, double new_yaw_std = 0.15);
+
+    /// 首次航向锁定瞬间同步全局位置与速度，消除未锁定阶段错误航向积分残留
+    void ResetPosVel(const Vec3d& new_p, const Vec3d& new_v);
 
     /// Accessors
     NavStatef GetNominalState() const {

@@ -54,8 +54,9 @@ struct RIEKF_Options {
     double max_imu_dt_ = 0.5;
     double gyro_var_ = 0.015;       // rad/s/sqrt(Hz)
     double acce_var_ = 0.12;        // m/s^2/sqrt(Hz)
-    double bias_gyro_var_ = 1e-4;   // rad/s^2/sqrt(Hz)
+    double bias_gyro_var_ = 2e-5;   // rad/s^2/sqrt(Hz)
     double bias_acce_var_ = 1e-3;   // m/s^3/sqrt(Hz)
+    double init_bg_std_ = 0.002;    // rad/s
 
     /// 里程计与 NHC 噪声先验（车体系）
     double odom_var_ = 0.10;
@@ -90,6 +91,17 @@ struct RIEKF_Options {
     double mag_dip_thresh_rad_ = 12.0 * pose_fusion::math::kDEG2RAD;
     double mag_gyro_consistency_thresh_rad_ = 4.0 * pose_fusion::math::kDEG2RAD;
     double mag_disturb_cooldown_sec_ = 3.0;
+    double mag_min_update_dt_ = 1.0;
+    bool suspend_mag_after_rtk_lock_ = true;
+
+    /// 长时间 RTK 遮挡与漂移/多径一致性保护
+    bool enable_rtk_consistency_guard_ = true;
+    double rtk_static_drift_thresh_ = 0.12;
+    double rtk_recovery_blend_sec_ = 4.0;
+    double rtk_max_step_pos_ = 0.25;
+
+    /// 轮速转向打滑检测门限 (|odom.vw - gyro_z|, rad/s)
+    double odom_slip_vw_thresh_ = 0.12;
 
     /// 静止 ZUPT / ZARU
     double zupt_vel_noise_ = 0.02;

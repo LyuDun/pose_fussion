@@ -120,7 +120,7 @@ void RIEKF::SetInitialConditions(const RIEKF_Options& options, const Vec3d& init
     cov_(2, 2) = yaw_var;
     cov_.template block<3, 3>(3, 3) = Mat3d::Identity() * 0.01;
     cov_.template block<3, 3>(6, 6) = Mat3d::Identity() * 0.01;
-    cov_.template block<3, 3>(9, 9) = Mat3d::Identity() * (0.01 * 0.01);
+    cov_.template block<3, 3>(9, 9) = Mat3d::Identity() * (options_.init_bg_std_ * options_.init_bg_std_);
     cov_.template block<3, 3>(12, 12) = Mat3d::Identity() * (0.05 * 0.05);
 
     first_gnss_ = true;
@@ -264,7 +264,8 @@ bool RIEKF::ObserveGravity(const Vec3d& raw_acce, const Vec3d& omega) {
     return ApplyUpdate<3>(H, innov, R_mat, nullptr);
 }
 
-bool RIEKF::ObserveWheelSpeed(const Odom& odom, double odom_scale) {
+bool RIEKF::ObserveWheelSpeed(const Odom& odom, double odom_scale,
+                              double extra_noise_scale, bool allow_adapt) {
     // 车体坐标系 3D 非完整性约束：仅使用 vx_，绝不将 vw_ 当作垂向线速度
     const Vec3d z_vb(odom_scale * odom.vx_, 0.0, 0.0);
     const Vec3d v_b = R_.inverse() * v_;
@@ -274,9 +275,11 @@ bool RIEKF::ObserveWheelSpeed(const Odom& odom, double odom_scale) {
     Mat3_15d H = Mat3_15d::Zero();
     H.template block<3, 3>(0, 3) = R_.matrix().transpose();
 
+    const double ns = std::max(1.0, extra_noise_scale);
+    const double ns2 = ns * ns;
     Mat3d R_mat = Mat3d::Zero();
-    R_mat(0, 0) = r_odom_vx_;
-    R_mat(1, 1) = options_.odom_lat_noise_ * options_.odom_lat_noise_;
+    R_mat(0, 0) = r_odom_vx_ * ns2;
+    R_mat(1, 1) = options_.odom_lat_noise_ * options_.odom_lat_noise_ * ns2;
     R_mat(2, 2) = options_.odom_vert_noise_ * options_.odom_vert_noise_;
 
     const Mat3d S = H * cov_ * H.transpose() + R_mat;
@@ -301,8 +304,9 @@ bool RIEKF::ObserveWheelSpeed(const Odom& odom, double odom_scale) {
         return false;
     }
 
-    // 仅在正常、运动、非 Huber 膨胀帧上做 RA-EKF 自适应
-    if (options_.enable_adaptive_noise_ && !huber_scaled && std::fabs(odom.vx_) > 0.05) {
+    // 仅在正常、运动、非打滑且非 Huber 膨胀帧上做 RA-EKF 自适应
+    if (options_.enable_adaptive_noise_ && allow_adapt && !huber_scaled && ns <= 1.05 &&
+        std::fabs(odom.vx_) > 0.05) {
         const Vec3d post_vb = R_.inverse() * v_;
         const double post_resid_vx = z_vb.x() - post_vb.x();
         UpdateAdaptiveVar(r_odom_vx_, post_resid_vx, post_cov_diag.x(),
@@ -354,7 +358,9 @@ bool RIEKF::ObserveZeroAngularRate(const Vec3d& raw_gyro) {
     return ApplyUpdate<3>(H, innov, R_mat, nullptr);
 }
 
-bool RIEKF::ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, double max_expected_speed) {
+bool RIEKF::ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, double max_expected_speed,
+                       double extra_noise_scale, bool allow_adapt,
+                       double max_pos_step, bool yaw_locked) {
     const Vec3d z_ant = gnss.utm_pose_.translation();
     if (!z_ant.allFinite()) {
         return false;
@@ -375,16 +381,20 @@ bool RIEKF::ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, 
     const Vec3d p_ant_pred = p_ + R_ * lever_arm;
     const Vec3d innov = z_ant - p_ant_pred;
 
-    // 右不变位置观测雅可比
+    // 右不变位置观测雅可比；航向尚未锁定时屏蔽姿态块，避免未对齐杆臂污染 roll/pitch/yaw
     Mat3_15d H = Mat3_15d::Zero();
-    H.template block<3, 3>(0, 0) = -SO3::hat(p_ant_pred);
+    if (yaw_locked) {
+        H.template block<3, 3>(0, 0) = -SO3::hat(p_ant_pred);
+    }
     H.template block<3, 3>(0, 6) = Mat3d::Identity();
 
+    const double ns = std::max(1.0, extra_noise_scale);
+    const double ns2 = ns * ns;
     const Vec3d r_vec = is_float ? r_gnss_flt_ : r_gnss_fix_;
     Mat3d R_mat = Mat3d::Zero();
-    R_mat(0, 0) = r_vec.x();
-    R_mat(1, 1) = r_vec.y();
-    R_mat(2, 2) = r_vec.z();
+    R_mat(0, 0) = r_vec.x() * ns2;
+    R_mat(1, 1) = r_vec.y() * ns2;
+    R_mat(2, 2) = r_vec.z() * ns2;
 
     const double dt_g = has_gnss_accept_time_ ? (gnss.unix_time_ - last_gnss_accept_time_) : 1.0;
     const double eff_spd = std::max(0.8, std::min(options_.max_robot_speed_, max_expected_speed));
@@ -433,6 +443,35 @@ bool RIEKF::ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, 
         huber_scaled = true;
     }
 
+    // 失锁恢复期平滑步长限幅：若单帧更新导致实际全局位置跳变超过 max_pos_step，则逐步膨胀 R
+    if (max_pos_step > 0.0 && !is_float) {
+        const Eigen::Matrix<double, 15, 3, Eigen::DontAlign> PHt = cov_ * H.transpose();
+        for (int iter = 0; iter < 12; ++iter) {
+            const Mat3d S_chk = H * PHt + R_mat;
+            const double det_chk = S_chk.determinant();
+            if (!S_chk.allFinite() || !std::isfinite(det_chk) || std::fabs(det_chk) < 1e-18) {
+                break;
+            }
+            const Vec15d dx_chk = (PHt * S_chk.inverse()) * innov;
+            if (!dx_chk.allFinite()) {
+                break;
+            }
+            const Vec3d dphi_chk = dx_chk.template segment<3>(0);
+            const Vec3d new_p_chk = SO3::exp(dphi_chk) * p_ + math::LeftJacobianSO3(dphi_chk) * dx_chk.template segment<3>(6);
+            const double step_xy = (new_p_chk - p_).head<2>().norm();
+            if (!std::isfinite(step_xy) || step_xy <= max_pos_step) {
+                break;
+            }
+            const double ratio = step_xy / max_pos_step;
+            const double mult = math::Clamp(ratio * ratio * 1.15, 1.5, 100.0);
+            R_mat *= mult;
+            huber_scaled = true;
+            if (R_mat(0, 0) > 1e6) {
+                break;
+            }
+        }
+    }
+
     Vec3d post_cov_diag = Vec3d::Zero();
     if (!ApplyUpdate<3>(H, innov, R_mat, &post_cov_diag)) {
         return false;
@@ -443,7 +482,7 @@ bool RIEKF::ObserveGps(const GNSS& gnss, const Vec3d& lever_arm, bool is_float, 
     has_gnss_accept_time_ = true;
 
     // 残差驱动自适应测量噪声 (RA-EKF)
-    if (options_.enable_adaptive_noise_ && !huber_scaled) {
+    if (options_.enable_adaptive_noise_ && allow_adapt && !huber_scaled && ns <= 1.05) {
         const Vec3d post_ant = p_ + R_ * lever_arm;
         const Vec3d post_resid = z_ant - post_ant;
         Vec3d& target = is_float ? r_gnss_flt_ : r_gnss_fix_;
@@ -543,6 +582,20 @@ void RIEKF::SnapYaw(double new_yaw_rad, double new_yaw_std) {
     cov_.row(2).setZero();
     cov_.col(2).setZero();
     cov_(2, 2) = new_yaw_std * new_yaw_std;
+}
+
+void RIEKF::ResetPosVel(const Vec3d& new_p, const Vec3d& new_v) {
+    if (!new_p.allFinite() || !new_v.allFinite()) {
+        return;
+    }
+    p_ = new_p;
+    v_ = new_v;
+    cov_.template block<3, 3>(3, 3) = Mat3d::Identity() * 0.02;
+    cov_.template block<3, 3>(6, 6) = Mat3d::Identity() * 0.04;
+    cov_.template block<3, 3>(3, 0).setZero();
+    cov_.template block<3, 3>(0, 3).setZero();
+    cov_.template block<3, 3>(6, 0).setZero();
+    cov_.template block<3, 3>(0, 6).setZero();
 }
 
 }  // namespace pose_fusion

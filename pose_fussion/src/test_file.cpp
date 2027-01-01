@@ -31,6 +31,12 @@ int main(int argc, char** argv) {
     bool has_mag_disturb = false;
     double mag_dist_t0 = 0.0, mag_dist_t1 = 0.0, mag_dist_deg = 0.0;
 
+    bool has_gnss_drift = false;
+    double drift_t0 = 0.0, drift_t1 = 0.0, drift_ve = 0.0, drift_vn = 0.0;
+
+    bool has_gnss_multipath = false;
+    double mp_t0 = 0.0, mp_t1 = 0.0, mp_amp = 0.0;
+
     std::string local_out_path;
 
     for (int i = 1; i < argc; ++i) {
@@ -64,6 +70,17 @@ int main(int argc, char** argv) {
             mag_dist_t0 = std::atof(argv[++i]);
             mag_dist_t1 = std::atof(argv[++i]);
             mag_dist_deg = std::atof(argv[++i]);
+        } else if (arg == "--inject-gnss-drift" && i + 4 < argc) {
+            has_gnss_drift = true;
+            drift_t0 = std::atof(argv[++i]);
+            drift_t1 = std::atof(argv[++i]);
+            drift_ve = std::atof(argv[++i]);
+            drift_vn = std::atof(argv[++i]);
+        } else if (arg == "--inject-gnss-multipath" && i + 3 < argc) {
+            has_gnss_multipath = true;
+            mp_t0 = std::atof(argv[++i]);
+            mp_t1 = std::atof(argv[++i]);
+            mp_amp = std::atof(argv[++i]);
         } else if (arg == "--local-out" && i + 1 < argc) {
             local_out_path = argv[++i];
         } else {
@@ -145,6 +162,22 @@ int main(int argc, char** argv) {
                         if (has_gnss_spike && !spike_fired && time >= spike_t) {
                             lat += spike_dlat_deg;
                             spike_fired = true;
+                        }
+                        if (has_gnss_drift && time >= drift_t0 && time <= drift_t1) {
+                            const double elapsed = time - drift_t0;
+                            const double de = drift_ve * elapsed;
+                            const double dn = drift_vn * elapsed;
+                            const double lat_rad = lat * pose_fusion::math::kDEG2RAD;
+                            lat += dn / 111194.9266;
+                            lon += de / (111194.9266 * std::max(0.1, std::cos(lat_rad)));
+                        }
+                        if (has_gnss_multipath && time >= mp_t0 && time <= mp_t1) {
+                            const double phase = time - mp_t0;
+                            const double de = mp_amp * std::sin(2.0 * M_PI * phase / 4.0);
+                            const double dn = mp_amp * std::cos(2.0 * M_PI * phase / 5.5);
+                            const double lat_rad = lat * pose_fusion::math::kDEG2RAD;
+                            lat += dn / 111194.9266;
+                            lon += de / (111194.9266 * std::max(0.1, std::cos(lat_rad)));
                         }
                         PoseFussion_GNSSProcess(pf, time, gnss_type, lat, lon, alt);
                     }

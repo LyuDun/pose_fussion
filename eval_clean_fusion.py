@@ -249,6 +249,65 @@ def summarize(label, out, local_out=None, gnss_m=None, diag=""):
     print(s)
 
 
+def find_post_lock_row(in_path, min_disp_m=0.75):
+    _, gnss_fix, _, _, _ = parse_clean(in_path)
+    if len(gnss_fix) < 5:
+        return 0
+    lats = np.array([g[2] for g in gnss_fix])
+    lons = np.array([g[3] for g in gnss_fix])
+    e0, n0 = ll2utm_exact(lats, lons)
+    disp = np.hypot(e0, n0)
+    hit = np.where(disp >= min_disp_m)[0]
+    return int(gnss_fix[int(hit[0])][0]) if len(hit) else 0
+
+
+def eval_window_error(in_path, out, t0, t1, lever_arm=ANTENNA_POS, rec_window=15.0):
+    in_lines, gnss_fix, odom, imu, mag = parse_clean(in_path)
+    if len(gnss_fix) < 10 or len(out) != in_lines:
+        return None
+    gt = np.array([g[1] for g in gnss_fix])
+    lats = np.array([g[2] for g in gnss_fix])
+    lons = np.array([g[3] for g in gnss_fix])
+    idxs = np.array([g[0] for g in gnss_fix])
+    e0, n0 = ll2utm_exact(lats, lons)
+
+    ant = np.array([out[i, :3] + rpy_to_R(out[i, 3], out[i, 4], out[i, 5]) @ lever_arm for i in idxs])
+    de_all = ant[:, 0] - e0
+    dn_all = ant[:, 1] - n0
+    # Align constant origin offset using pre-window clean samples when available
+    pre = gt < t0 - 2.0
+    if pre.sum() >= 5:
+        off_e = float(np.median(de_all[pre]))
+        off_n = float(np.median(dn_all[pre]))
+    else:
+        off_e = float(np.median(de_all))
+        off_n = float(np.median(dn_all))
+    err_all = np.hypot(de_all - off_e, dn_all - off_n)
+
+    win = (gt >= t0) & (gt <= t1)
+    if win.sum() == 0:
+        return None
+    err_w = err_all[win]
+    # Max single-row global jump during recovery window [t1, t1 + rec_window]
+    imu_t = np.array([x[1] for x in imu])
+    imu_idx = np.array([x[0] for x in imu])
+    rec_mask = (imu_t >= t1 - 0.5) & (imu_t <= t1 + rec_window)
+    rec_jump = 0.0
+    if rec_mask.sum() >= 2:
+        i0 = int(imu_idx[rec_mask][0])
+        i1 = int(imu_idx[rec_mask][-1])
+        if i1 > i0:
+            dxy = np.hypot(np.diff(out[i0:i1 + 1, 0]), np.diff(out[i0:i1 + 1, 1]))
+            rec_jump = float(dxy.max()) if len(dxy) else 0.0
+    return (
+        float(np.median(err_w)),
+        float(np.percentile(err_w, 95)),
+        float(err_w[-1]),
+        float(err_w.max()),
+        rec_jump,
+    )
+
+
 def main():
     ensure_ll2utm_helper()
 
@@ -302,6 +361,91 @@ def main():
         lout = load_output(lop)
         gm = eval_gnss_metrics(ip, out, skip_rows_before=skip_before) if ("no-gnss" not in args and "IMU-ONLY" not in label) else None
         summarize(label, out, lout, gm, diag)
+
+    print("\n================ SUITE C: LONG BLACKOUT / SEVERE DRIFT / MULTIPATH / NO-MAG ================")
+    print("--- C1: Long RTK Blackouts (with-MAG and --no-mag) ---")
+    bo_cases = [
+        ("6-6-2  60s BO", "6-6-2.txt", 100, 160, []),
+        ("6-6-2  60s BO no-mag", "6-6-2.txt", 100, 160, ["--no-mag"]),
+        ("6-6-2  120s BO", "6-6-2.txt", 100, 220, []),
+        ("6-6-2  120s BO no-mag", "6-6-2.txt", 100, 220, ["--no-mag"]),
+        ("6-6-2  240s BO", "6-6-2.txt", 100, 340, []),
+        ("6-6-2  240s BO no-mag", "6-6-2.txt", 100, 340, ["--no-mag"]),
+        ("6-24-2 120s BO", "6-24-2.txt", 700, 820, []),
+        ("6-24-2 120s BO no-mag", "6-24-2.txt", 700, 820, ["--no-mag"]),
+        ("6-24-2 300s BO", "6-24-2.txt", 600, 900, []),
+        ("6-24-2 300s BO no-mag", "6-24-2.txt", 600, 900, ["--no-mag"]),
+        ("6-24-2 600s BO", "6-24-2.txt", 600, 1200, []),
+        ("6-24-2 600s BO no-mag", "6-24-2.txt", 600, 1200, ["--no-mag"]),
+    ]
+    for label, ds, t0, t1, extra in bo_cases:
+        ip = os.path.join(CLEAN_DIR, ds)
+        safe = label.replace(" ", "_")
+        op, lop, diag = run_case(
+            ip, f"C1_{safe}.txt",
+            extra_args=["--gnss-blackout", str(t0), str(t1)] + extra,
+            local_out_name=f"C1_{safe}.local",
+        )
+        out = load_output(op)
+        lout = load_output(lop)
+        we = eval_window_error(ip, out, t0, t1)
+        loc_jump = 0.0
+        _, _, _, imu, _ = parse_clean(ip)
+        imu_t = np.array([x[1] for x in imu])
+        imu_idx = np.array([x[0] for x in imu])
+        rm = (imu_t >= t1 - 0.5) & (imu_t <= t1 + 15.0)
+        if rm.sum() >= 2:
+            i0, i1 = int(imu_idx[rm][0]), int(imu_idx[rm][-1])
+            if i1 > i0:
+                loc_jump = float(np.hypot(np.diff(lout[i0:i1 + 1, 0]), np.diff(lout[i0:i1 + 1, 1])).max())
+        if we:
+            print(f"{label:26s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | "
+                  f"rec_jump g={we[4]:.3f}m l={loc_jump:.3f}m | {diag.replace('diag ', '')}")
+        else:
+            print(f"{label:26s} | NO WINDOW DATA")
+
+    print("\n--- C2: Severe RTK Drift & Multipath (status=4 kept!) ---")
+    dm_cases = [
+        ("6-24-2 3m ramp E", "6-24-2.txt", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0"]),
+        ("6-24-2 3m ramp E no-mag", "6-24-2.txt", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0", "--no-mag"]),
+        ("6-6-2  3m ramp N", "6-6-2.txt", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15"]),
+        ("6-6-2  3m ramp N no-mag", "6-6-2.txt", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15", "--no-mag"]),
+        ("6-24-2 ±1.5m multipath", "6-24-2.txt", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5"]),
+        ("6-24-2 ±1.5m mp no-mag", "6-24-2.txt", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5", "--no-mag"]),
+        ("6-24-2 static 2m drift", "6-24-2.txt", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0"]),
+        ("6-24-2 static 2m no-mag", "6-24-2.txt", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0", "--no-mag"]),
+    ]
+    for label, ds, t0, t1, extra in dm_cases:
+        ip = os.path.join(CLEAN_DIR, ds)
+        safe = label.replace(" ", "_").replace("±", "pm")
+        op, lop, diag = run_case(ip, f"C2_{safe}.txt", extra_args=extra)
+        out = load_output(op)
+        we = eval_window_error(ip, out, t0, t1)
+        if we:
+            print(f"{label:26s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | "
+                  f"rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
+        else:
+            print(f"{label:26s} | NO WINDOW DATA")
+
+    print("\n--- C3: Full --no-mag Cold-Start Across Datasets ---")
+    nomag_ds = [
+        ("6-24-2.txt", 400),
+        ("6-25-2.txt", 400),
+        ("6-6-2.txt", 1500),
+        ("6-13-1.txt", 1500),
+        ("6-6-1.txt", 1500),
+        ("6-6-3.txt", 1500),
+        ("6-6-4.txt", 1500),
+        ("5-14.txt", 1500),
+    ]
+    for ds, skip_b in nomag_ds:
+        ip = os.path.join(CLEAN_DIR, ds)
+        op, lop, diag = run_case(ip, f"C3_{ds}", extra_args=["--no-mag"], local_out_name=f"C3_{ds}.local")
+        out = load_output(op)
+        lout = load_output(lop)
+        eff_skip = max(skip_b, find_post_lock_row(ip, 0.75))
+        gm = eval_gnss_metrics(ip, out, skip_rows_before=eff_skip)
+        summarize(f"no-mag {ds}", out, lout, gm, diag)
 
 
 if __name__ == "__main__":

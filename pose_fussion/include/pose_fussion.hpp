@@ -70,11 +70,16 @@ class PoseFussion {
     MagGuard mag_guard_;
     OdomGuard odom_guard_;
     GnssGuard gnss_guard_;
+    RtkConsistencyGuard rtk_guard_;
+    TrajectoryYawAligner traj_aligner_;
     StaticDetector static_detector_;
 
     bool imu_inited_ = false;
     bool gnss_inited_ = false;
     bool first_gnss_set_ = false;
+    bool yaw_locked_ = false;
+    bool has_gnss_fix_time_ = false;
+    double last_gnss_fix_time_ = 0.0;
     Vec3d origin_ = Vec3d::Zero();
 
     bool last_imu_valid_ = false;

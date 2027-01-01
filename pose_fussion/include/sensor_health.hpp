@@ -31,6 +31,8 @@ class MagGuard {
     void AlignWithRtkHeading(double t, double rtk_heading_rad);
 
     bool IsDisturbed(double t) const { return t < disturbed_until_; }
+    bool CanUpdateFilter(double t) const { return (t - last_filter_update_time_) >= options_.mag_min_update_dt_; }
+    void MarkFilterUpdated(double t) { last_filter_update_time_ = t; }
     bool HasMag() const { return has_ref_; }
     bool HasFreshRawHeading() const { return has_raw_heading_; }
     double GetYawOffset() const { return mag_yaw_offset_; }
@@ -65,6 +67,7 @@ class MagGuard {
     bool has_raw_heading_ = false;
     double last_raw_heading_ = 0.0;
     double last_mag_time_ = 0.0;
+    double last_filter_update_time_ = -1e9;
     bool has_mag_time_ = false;
 
     double disturbed_until_ = -1e9;
@@ -79,17 +82,25 @@ class MagGuard {
 class OdomGuard {
    public:
     void Reset();
-    void Update(double t, double vx, double vw, double last_gyro_z, double recent_gnss_speed);
+    void Update(double t, double vx, double vw, double last_gyro_z, double recent_gnss_speed,
+                bool imu_calm = false);
     void UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx);
 
     bool HasOdom() const { return has_odom_; }
     bool IsHealthy() const { return healthy_; }
+    bool IsSlipping(double gyro_z, double thresh = 0.12) const {
+        return has_odom_ && healthy_ && std::fabs(last_vw_ - gyro_z) > thresh;
+    }
+    bool RecentlySlipped(double t_now, double window_sec = 2.0) const {
+        return (t_now - last_slip_time_) < window_sec;
+    }
     bool IsFreshAndHealthy(double t_now, double max_age = 0.5) const {
         return has_odom_ && healthy_ && (t_now - last_time_) < max_age;
     }
     double GetLastVx() const { return last_vx_; }
     double GetLastVw() const { return last_vw_; }
     double GetScale() const { return odom_scale_; }
+    int GetScaleUpdates() const { return scale_updates_; }
     double ConsumeSegmentDist() {
         const double d = seg_dist_;
         seg_dist_ = 0.0;
@@ -111,6 +122,7 @@ class OdomGuard {
     double last_time_ = 0.0;
     double last_vx_ = 0.0;
     double last_vw_ = 0.0;
+    double last_slip_time_ = -1e9;
     int zero_fault_count_ = 0;
 
     double odom_scale_ = 1.0;
@@ -131,7 +143,7 @@ class GnssGuard {
 
     /// 传入已通过野值检查的固定解车体位置，若满足直线运动条件则返回有效 RTK 航向
     bool OnAcceptedFix(double t, const Vec3d& body_pos, double est_gnss_xy_std,
-                       double max_robot_speed, const OdomGuard& odom_guard,
+                       double max_robot_speed, OdomGuard& odom_guard,
                        double current_yaw, bool allow_blind_first_lock,
                        double& rtk_heading_out, double& heading_std_out,
                        double& seg_dist_out, double& seg_odom_dist_out, double& seg_mean_ovx_out);
@@ -162,6 +174,99 @@ class GnssGuard {
 };
 
 /**
+ * RTK 运动学一致性保护模块：
+ *   - 静止慢漂拦截（防止 status=4 下数米级缓慢漂移）
+ *   - 局部里程计增量一致性检查（短时+长时双窗口，识别慢速斜坡漂移与多径振荡）
+ *   - 区分真实长失锁恢复与持续漂移，恢复期启用平滑步长限幅
+ */
+class RtkConsistencyGuard {
+   public:
+    struct EvalResult {
+        bool accept = true;
+        bool allow_heading = true;
+        bool allow_adapt = true;
+        bool is_clean = true;
+        double extra_noise_scale = 1.0;
+        double max_pos_step = -1.0;
+    };
+
+    void Reset();
+
+    EvalResult Evaluate(double t, const Vec3d& gnss_body_pos, const Vec3d& local_p,
+                        double global_yaw, double local_yaw, bool yaw_locked,
+                        bool is_static, bool is_float,
+                        bool odom_fresh_healthy, bool odom_scale_converged,
+                        const RIEKF_Options& options,
+                        bool odom_recently_slipped = false);
+
+    void OnAccepted(double t, const Vec3d& gnss_body_pos, const Vec3d& local_p,
+                    double global_yaw, double local_yaw, bool yaw_locked,
+                    bool is_clean);
+
+    bool InSmoothRecovery(double t) const { return t < smooth_recovery_until_; }
+
+   private:
+    struct CleanSample {
+        double t = 0.0;
+        Vec2d gnss_xy = Vec2d::Zero();
+        Vec2d local_xy = Vec2d::Zero();
+        CleanSample(double t_in, const Vec2d& g_in, const Vec2d& l_in)
+            : t(t_in), gnss_xy(g_in), local_xy(l_in) {}
+    };
+
+    Vec2d RotateLocalToGlobal(const Vec2d& v) const {
+        const double c = std::cos(psi_gl_);
+        const double s = std::sin(psi_gl_);
+        return Vec2d(c * v.x() - s * v.y(), s * v.x() + c * v.y());
+    }
+
+   private:
+    bool has_clean_ = false;
+    bool has_psi_ = false;
+    double psi_gl_ = 0.0;
+    double last_clean_time_ = 0.0;
+    Vec3d last_clean_gnss_ = Vec3d::Zero();
+    Vec3d last_clean_local_ = Vec3d::Zero();
+
+    bool has_seen_gnss_ = false;
+    double last_seen_gnss_time_ = 0.0;
+
+    bool has_streak_ = false;
+    double streak_anchor_time_ = 0.0;
+    Vec2d streak_anchor_gnss_ = Vec2d::Zero();
+    Vec2d streak_anchor_local_ = Vec2d::Zero();
+    double last_raw_time_ = 0.0;
+    Vec2d last_raw_gnss_ = Vec2d::Zero();
+    Vec2d last_raw_local_ = Vec2d::Zero();
+    int consistent_step_streak_ = 0;
+
+    double smooth_recovery_until_ = -1e9;
+    std::deque<CleanSample> clean_hist_;
+};
+
+/**
+ * 曲线/直线通用轨迹航向对齐器（2D Procrustes 复数旋转拟合）：
+ *   无需直行假设，无磁力计冷启动下在弯道/直线/倒车中均可快速锁定全局航向。
+ */
+class TrajectoryYawAligner {
+   public:
+    void Reset();
+    void PushSample(double t, const Vec2d& gnss_body_xy, const Vec2d& local_xy);
+    bool TryAlign(double local_yaw, double& yaw_aligned_out, double& yaw_std_out);
+
+   private:
+    struct PairSample {
+        double t = 0.0;
+        Vec2d gnss_xy = Vec2d::Zero();
+        Vec2d local_xy = Vec2d::Zero();
+        PairSample(double t_in, const Vec2d& g_in, const Vec2d& l_in)
+            : t(t_in), gnss_xy(g_in), local_xy(l_in) {}
+    };
+
+    std::deque<PairSample> buf_;
+};
+
+/**
  * 自适应多传感器静止检测器（可自动退化到仅 IMU 模式）
  */
 class StaticDetector {
@@ -174,6 +279,7 @@ class StaticDetector {
                 bool gnss_fresh, double gnss_speed);
 
     bool IsStatic() const { return is_static_; }
+    bool IsImuCalm() const { return calm_count_ >= 8; }
 
    private:
     double gyro_thresh_ = 0.025;

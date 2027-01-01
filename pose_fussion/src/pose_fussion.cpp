@@ -49,12 +49,17 @@ void PoseFussion::FinalizeInit() {
     mag_guard_.Initialize(has_init_yaw, imu_init_.GetInitMagNorm(), imu_init_.GetInitMagDip());
     odom_guard_.Reset();
     gnss_guard_.Reset();
+    rtk_guard_.Reset();
+    traj_aligner_.Reset();
     static_detector_.Configure(static_gyro_std, static_acce_std);
 
     gyro_accum_yaw_ = 0.0;
     last_unbiased_gz_ = 0.0;
     last_imu_valid_ = false;
     mag_init_seen_ = has_init_yaw;
+    yaw_locked_ = has_init_yaw;
+    has_gnss_fix_time_ = false;
+    last_gnss_fix_time_ = 0.0;
     global_state_ = global_filter_.GetNominalState();
     local_state_ = local_filter_.GetNominalState();
     imu_inited_ = true;
@@ -196,8 +201,27 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
 
     clean_gnss.utm_pose_.translation() -= origin_;
 
+    const Vec3d local_p = local_filter_.GetPose();
+    double lr = 0.0, lp = 0.0, local_yaw = 0.0;
+    math::RotationToRPY(local_filter_.GetR().matrix(), lr, lp, local_yaw);
+    double gr = 0.0, gp = 0.0, global_yaw = 0.0;
+    math::RotationToRPY(global_filter_.GetR().matrix(), gr, gp, global_yaw);
+
+    const Vec3d body_pos_pre = clean_gnss.utm_pose_.translation() - global_filter_.GetR() * config_.gnss_lever_arm;
+    const bool odom_fresh_healthy = config_.use_odom && odom_guard_.IsFreshAndHealthy(clean_gnss.unix_time_, 1.0);
+    const bool odom_scale_converged = (odom_guard_.GetScaleUpdates() >= 5);
+
+    const RtkConsistencyGuard::EvalResult rtk_eval = rtk_guard_.Evaluate(
+        clean_gnss.unix_time_, body_pos_pre, local_p, global_yaw, local_yaw, yaw_locked_,
+        static_detector_.IsStatic(), is_float, odom_fresh_healthy, odom_scale_converged,
+        options_, odom_guard_.RecentlySlipped(clean_gnss.unix_time_, 2.0));
+    if (!rtk_eval.accept) {
+        return;
+    }
+
     const bool accepted = global_filter_.ObserveGps(
-        clean_gnss, config_.gnss_lever_arm, is_float, gnss_guard_.GetObservedMaxSpeed());
+        clean_gnss, config_.gnss_lever_arm, is_float, gnss_guard_.GetObservedMaxSpeed(),
+        rtk_eval.extra_noise_scale, rtk_eval.allow_adapt, rtk_eval.max_pos_step, yaw_locked_);
     if (!accepted) {
         return;
     }
@@ -210,39 +234,78 @@ void PoseFussion::GNSSProcess(const GNSS& gnss) {
         double r = 0.0, p = 0.0, yaw = 0.0;
         math::RotationToRPY(global_filter_.GetR().matrix(), r, p, yaw);
 
-        double rtk_heading = 0.0, rtk_hdg_std = 0.1, seg_dist = 0.0, seg_odom_dist = 0.0, seg_mean_ovx = 0.0;
-        const bool allow_blind_lock = !mag_init_seen_;
-        const bool got_heading = gnss_guard_.OnAcceptedFix(
-            clean_gnss.unix_time_, body_pos, global_filter_.GetGnssXyStd(),
-            config_.max_robot_speed, odom_guard_, yaw, allow_blind_lock,
-            rtk_heading, rtk_hdg_std, seg_dist, seg_odom_dist, seg_mean_ovx);
+        if (rtk_eval.is_clean) {
+            last_gnss_fix_time_ = clean_gnss.unix_time_;
+            has_gnss_fix_time_ = true;
+        }
 
-        if (got_heading) {
-            const double yaw_diff = std::fabs(math::WrapToPi(rtk_heading - yaw));
-            const bool need_snap = (gnss_guard_.GetHeadingCount() == 0) &&
-                                   (yaw_diff > 35.0 * math::kDEG2RAD) &&
-                                   (global_filter_.GetYawStd() > 25.0 * math::kDEG2RAD);
-            bool heading_used = false;
-            if (need_snap) {
-                global_filter_.SnapYaw(rtk_heading, rtk_hdg_std);
-                heading_used = true;
-            } else {
-                const double max_innov = (gnss_guard_.GetHeadingCount() == 0) ? M_PI : 0.8;
-                heading_used = global_filter_.ObserveHeading(rtk_heading, rtk_hdg_std, max_innov, false);
+        if (rtk_eval.allow_heading) {
+            double rtk_heading = 0.0, rtk_hdg_std = 0.1, seg_dist = 0.0, seg_odom_dist = 0.0, seg_mean_ovx = 0.0;
+            const bool allow_blind_lock = !mag_init_seen_;
+            const bool got_straight_hdg = gnss_guard_.OnAcceptedFix(
+                clean_gnss.unix_time_, body_pos, global_filter_.GetGnssXyStd(),
+                config_.max_robot_speed, odom_guard_, yaw, allow_blind_lock,
+                rtk_heading, rtk_hdg_std, seg_dist, seg_odom_dist, seg_mean_ovx);
+
+            // 干净直线段在线标定轮速比例因子
+            if (seg_dist > 0.0 && std::fabs(seg_odom_dist) > 0.0) {
+                odom_guard_.UpdateScale(seg_dist, seg_odom_dist, seg_mean_ovx);
             }
 
-            if (heading_used) {
-                gnss_guard_.IncrementHeadingCount();
-                if (config_.use_mag) {
-                    mag_guard_.AlignWithRtkHeading(clean_gnss.unix_time_, rtk_heading);
+            // 健康轮速下优先使用 2D Procrustes 曲线/直线通用轨迹对齐器
+            double use_heading = rtk_heading;
+            double use_std = rtk_hdg_std;
+            bool have_heading = got_straight_hdg;
+            if (odom_fresh_healthy) {
+                traj_aligner_.PushSample(clean_gnss.unix_time_, body_pos.head<2>(), local_p.head<2>());
+                double traj_hdg = 0.0, traj_std = 0.1;
+                if (traj_aligner_.TryAlign(local_yaw, traj_hdg, traj_std)) {
+                    use_heading = traj_hdg;
+                    use_std = traj_std;
+                    have_heading = true;
                 }
             }
 
-            // 在线更新轮速比例因子
-            const double raw_odom_dist = odom_guard_.ConsumeSegmentDist();
-            odom_guard_.UpdateScale(seg_dist, raw_odom_dist, seg_mean_ovx);
-            odom_guard_.ResetSegment();
+            if (have_heading) {
+                const bool was_unlocked = !yaw_locked_;
+                const double yaw_diff = std::fabs(math::WrapToPi(use_heading - yaw));
+                const bool need_snap = was_unlocked ||
+                                       ((gnss_guard_.GetHeadingCount() == 0) &&
+                                        (yaw_diff > 35.0 * math::kDEG2RAD) &&
+                                        (global_filter_.GetYawStd() > 25.0 * math::kDEG2RAD));
+                bool heading_used = false;
+                if (need_snap) {
+                    global_filter_.SnapYaw(use_heading, use_std);
+                    if (was_unlocked) {
+                        const Vec3d synced_p = clean_gnss.utm_pose_.translation() -
+                                               global_filter_.GetR() * config_.gnss_lever_arm;
+                        Vec3d synced_v = global_filter_.GetWorldVelocity();
+                        if (odom_fresh_healthy) {
+                            const Vec3d v_local_b = local_filter_.GetR().inverse() * local_filter_.GetWorldVelocity();
+                            synced_v = global_filter_.GetR() * v_local_b;
+                        }
+                        global_filter_.ResetPosVel(synced_p, synced_v);
+                    }
+                    heading_used = true;
+                } else {
+                    const double max_innov = (gnss_guard_.GetHeadingCount() == 0) ? M_PI : 0.8;
+                    heading_used = global_filter_.ObserveHeading(use_heading, use_std, max_innov, false);
+                }
+
+                if (heading_used) {
+                    yaw_locked_ = true;
+                    gnss_guard_.IncrementHeadingCount();
+                    if (config_.use_mag) {
+                        mag_guard_.AlignWithRtkHeading(clean_gnss.unix_time_, use_heading);
+                    }
+                }
+            }
         }
+
+        double pr = 0.0, pp = 0.0, post_yaw = 0.0;
+        math::RotationToRPY(global_filter_.GetR().matrix(), pr, pp, post_yaw);
+        rtk_guard_.OnAccepted(clean_gnss.unix_time_, body_pos, local_p, post_yaw, local_yaw,
+                              yaw_locked_, rtk_eval.is_clean);
     }
 
     UpdateCurrentMode(clean_gnss.unix_time_);
@@ -261,7 +324,8 @@ void PoseFussion::OdomProcess(const Odom& odom) {
     }
 
     odom_guard_.Update(clean_odom.timestamp_, clean_odom.vx_, clean_odom.vw_,
-                       last_unbiased_gz_, gnss_guard_.GetRecentSpeed());
+                       last_unbiased_gz_, gnss_guard_.GetRecentSpeed(),
+                       static_detector_.IsImuCalm());
     last_sensor_time_ = clean_odom.timestamp_;
 
     if (!config_.use_odom || !odom_guard_.IsHealthy()) {
@@ -269,8 +333,14 @@ void PoseFussion::OdomProcess(const Odom& odom) {
     }
 
     const double scale = odom_guard_.GetScale();
-    global_filter_.ObserveWheelSpeed(clean_odom, scale);
-    local_filter_.ObserveWheelSpeed(clean_odom, scale);
+    const bool is_slipping = odom_guard_.IsSlipping(last_unbiased_gz_, options_.odom_slip_vw_thresh_);
+    const double slip_noise_scale = is_slipping ? 4.0 : 1.0;
+    const bool allow_adapt = !is_slipping;
+    // 全局航向尚未锁定且 GNSS 在线时，不向全局层注入错误航向上的轮速，避免初始位置拉偏
+    if (yaw_locked_ || !config_.use_gnss) {
+        global_filter_.ObserveWheelSpeed(clean_odom, scale, slip_noise_scale, allow_adapt);
+    }
+    local_filter_.ObserveWheelSpeed(clean_odom, scale, slip_noise_scale, allow_adapt);
 
     UpdateCurrentMode(clean_odom.timestamp_);
     global_state_ = global_filter_.GetNominalState();
@@ -299,12 +369,24 @@ void PoseFussion::MagProcess(const Mag& magnet) {
         return;
     }
 
+    // RTK 航向已锁定且近期仍在 15 分钟窗口内时挂起磁力计融合（仅保留干扰监测）
+    if (options_.suspend_mag_after_rtk_lock_ && gnss_guard_.GetHeadingCount() >= 2 &&
+        has_gnss_fix_time_ && (clean_mag.timestamp_ - last_gnss_fix_time_) < 900.0) {
+        return;
+    }
+
+    // 磁力计降频更新，降低相关噪声对陀螺积分航向的长期拖拽
+    if (!mag_guard_.CanUpdateFilter(clean_mag.timestamp_)) {
+        return;
+    }
+
     // RTK 航向已稳定收敛后自动降低磁力计权重，仅防止静止慢漂
     const double noise_override = (gnss_guard_.GetHeadingCount() >= 2)
                                       ? std::max(global_filter_.GetMagStd(), options_.mag_rtk_locked_noise_)
                                       : -1.0;
 
     global_filter_.ObserveMag(clean_mag, bias_out, mag_guard_.GetYawOffset(), noise_override);
+    mag_guard_.MarkFilterUpdated(clean_mag.timestamp_);
     global_state_ = global_filter_.GetNominalState();
 }
 
