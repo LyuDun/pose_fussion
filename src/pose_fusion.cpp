@@ -275,21 +275,41 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
         gnss_guard_.UpdateRawFixSpeed(gnss.t, body_pos_pre, config_.max_robot_speed);
     }
     const bool odom_fresh_healthy = config_.use_odom && odom_guard_.IsFreshAndHealthy(gnss.t, 1.0);
-    const bool odom_recent_slip = odom_guard_.RecentlySlipped(gnss.t, 2.5);
     const bool odom_recent_long_slip = odom_guard_.RecentlyLongSlipped(gnss.t, 2.5);
 
     const RtkConsistencyGuard::EvalResult rtk_eval = rtk_guard_.Evaluate(
         gnss.t, body_pos_pre, local_p, global_yaw, local_yaw, yaw_locked_,
         static_detector_.IsStatic(), is_float, odom_fresh_healthy, odom_guard_.GetScaleUpdates(),
-        options_, odom_recent_slip);
+        options_, odom_recent_long_slip, gnss.has_vel, gnss.vel_enu.Head2());
     if (!rtk_eval.accept) {
         if (odom_recent_long_slip || !odom_fresh_healthy) lever_cal_.ResetAnchor();
         return;
     }
 
+    // 可选原生接收机质量（GST 标准差 / HDOP）平滑降权
+    double extra_ns = rtk_eval.extra_noise_scale;
+    bool allow_adapt = rtk_eval.allow_adapt;
+    bool allow_heading = rtk_eval.allow_heading;
+    if (gnss.pos_std_xy > 0.0 && std::isfinite(gnss.pos_std_xy)) {
+        const double base_std = is_float ? options_.gnss_float_pos_noise
+                                         : std::max(0.03, global_filter_.GetGnssXyStd());
+        extra_ns *= Clamp(gnss.pos_std_xy / base_std, 1.0, 20.0);
+        if (!is_float && gnss.pos_std_xy > 0.50) {
+            allow_adapt = false;
+            allow_heading = false;
+        }
+    }
+    if (gnss.hdop > 2.5 && std::isfinite(gnss.hdop)) {
+        extra_ns *= Clamp(gnss.hdop / 2.5, 1.0, 5.0);
+        if (gnss.hdop > 4.0) {
+            allow_adapt = false;
+            allow_heading = false;
+        }
+    }
+
     const bool accepted = global_filter_.ObserveGps(
         z_ant, gnss.t, eff_lever, is_float, gnss_guard_.GetObservedMaxSpeed(),
-        rtk_eval.extra_noise_scale, rtk_eval.allow_adapt, rtk_eval.max_pos_step, yaw_locked_);
+        extra_ns, allow_adapt, rtk_eval.max_pos_step, yaw_locked_);
     if (!accepted) {
         if (odom_recent_long_slip || !odom_fresh_healthy) lever_cal_.ResetAnchor();
         return;
@@ -307,7 +327,7 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
             has_gnss_fix_time_ = true;
         }
 
-        if (rtk_eval.allow_heading) {
+        if (allow_heading) {
             double rtk_heading = 0.0, rtk_hdg_std = 0.1;
             double seg_dist = 0.0, seg_odom_dist = 0.0, seg_mean_ovx = 0.0;
             const bool got_straight = gnss_guard_.OnAcceptedFix(
@@ -315,7 +335,10 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
                 config_.max_robot_speed, odom_guard_, yaw, !mag_init_seen_,
                 rtk_heading, rtk_hdg_std, seg_dist, seg_odom_dist, seg_mean_ovx);
 
-            if (seg_dist > 0.0 && std::fabs(seg_odom_dist) > 0.0 && !odom_guard_.RecentlyLongSlipped(gnss.t, 3.0)) {
+            if (seg_dist > 0.0 && std::fabs(seg_odom_dist) > 0.0 &&
+                !odom_guard_.RecentlyLongSlipped(gnss.t, 3.0) &&
+                !rtk_guard_.IsSlowDriftActive() &&
+                rtk_guard_.GetCusumNorm() < 0.5 * options_.rtk_cusum_thresh) {
                 odom_guard_.UpdateScale(seg_dist, seg_odom_dist, seg_mean_ovx);
             }
 
@@ -396,6 +419,8 @@ HealthStatus PoseFusion::Health() const {
     st.is_static = static_detector_.IsStatic();
     st.yaw_locked = yaw_locked_;
     st.wheel_slipping = odom_guard_.IsSlippingAt(last_sensor_time_, last_unbiased_gz_, options_.odom_slip_vw_thresh);
+    st.rtk_slow_drift = rtk_guard_.IsSlowDriftActive();
+    st.rtk_cusum_norm = rtk_guard_.GetCusumNorm();
     st.odom_scale = odom_guard_.GetScale();
     st.est_lever_arm = config_.auto_calibrate_lever_arm ? lever_cal_.GetLeverArm() : config_.gnss_lever_arm;
     st.lever_arm_updates = lever_cal_.GetUpdates();

@@ -232,10 +232,14 @@ class RtkConsistencyGuard {
                         double global_yaw, double local_yaw, bool yaw_locked,
                         bool is_static, bool is_float,
                         bool odom_fresh_healthy, int odom_scale_updates,
-                        const FilterOptions& options, bool odom_recently_slipped = false);
+                        const FilterOptions& options, bool odom_recently_slipped = false,
+                        bool has_gnss_vel = false, const Vec2& gnss_vel_xy = Vec2::Zero());
 
     void OnAccepted(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
                     double global_yaw, double local_yaw, bool yaw_locked, bool is_clean);
+
+    bool IsSlowDriftActive() const { return slow_drift_active_; }
+    double GetCusumNorm() const { return std::max(cusum_vec_.Norm(), doppler_cusum_.Norm()); }
 
    private:
     struct CleanSample {
@@ -273,6 +277,21 @@ class RtkConsistencyGuard {
 
     double smooth_recovery_until_ = -1e9;
     RingBuf<CleanSample, 32> clean_hist_;
+    RingBuf<CleanSample, 32> slow_hist_;
+
+    // 静止非滚动锚点 + 2D 矢量 Page-CUSUM 超慢漂移检测 + 可选多普勒速度交叉核验
+    bool has_static_anchor_ = false;
+    Vec2 static_anchor_gnss_;
+    Vec2 cusum_vec_;
+    Vec2 pending_cusum_vec_;
+    bool has_pending_cusum_ = false;
+    bool slow_drift_active_ = false;
+
+    bool has_doppler_prev_ = false;
+    double last_doppler_t_ = 0.0;
+    Vec2 last_doppler_gnss_xy_;
+    Vec2 last_doppler_vel_xy_;
+    Vec2 doppler_cusum_;
 };
 
 /**

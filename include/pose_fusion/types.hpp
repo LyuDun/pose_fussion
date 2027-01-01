@@ -46,6 +46,12 @@ struct GnssData {
     double lat = 0.0;  // deg (WGS84)
     double lon = 0.0;  // deg (WGS84)
     double alt = 0.0;  // m
+    // 可选原生接收机质量与多普勒速度（<=0 / false 表示未提供，完全向后兼容）
+    double pos_std_xy = -1.0;  // m (如 NMEA GST / UBX hAcc)
+    double pos_std_z = -1.0;   // m (如 NMEA GST / UBX vAcc)
+    double hdop = -1.0;        // HDOP
+    bool has_vel = false;      // 是否提供 ENU 多普勒速度
+    Vec3 vel_enu;              // m/s (东/北/天)
 
     GnssData() = default;
     GnssData(double t_, int status_, double lat_, double lon_, double alt_)
@@ -94,6 +100,8 @@ struct HealthStatus {
     bool is_static = false;
     bool yaw_locked = false;
     bool wheel_slipping = false;
+    bool rtk_slow_drift = false;
+    double rtk_cusum_norm = 0.0;
     double odom_scale = 1.0;
     Vec3 est_lever_arm;
     int lever_arm_updates = 0;
@@ -181,6 +189,10 @@ struct FilterOptions {
     double rtk_static_drift_thresh = 0.12;
     double rtk_recovery_blend_sec = 4.0;
     double rtk_max_step_pos = 0.25;
+    double rtk_cusum_thresh = 0.35;       // m (2D 矢量 Page-CUSUM 超慢漂移告警阈值)
+    double rtk_cusum_k_time = 0.003;      // m/s (时间松弛项)
+    double rtk_cusum_k_dist = 0.010;      // 无量纲 (距离松弛项)
+    double rtk_cusum_tau_sec = 120.0;     // s (指数遗忘时间常数)
 
     // 残差自适应噪声 (RA-EKF)
     bool enable_adaptive_noise = true;

@@ -42,6 +42,12 @@ int main(int argc, char** argv) {
     bool has_wheel_lock = false;
     double lock_t0 = 0.0, lock_t1 = 0.0;
 
+    bool sim_gnss_vel = false;
+    bool has_clean_gnss_prev = false;
+    double clean_gnss_prev_t = 0.0;
+    double clean_gnss_prev_lat = 0.0;
+    double clean_gnss_prev_lon = 0.0;
+
     std::string local_out_path;
 
     for (int i = 1; i < argc; ++i) {
@@ -103,6 +109,8 @@ int main(int argc, char** argv) {
             has_wheel_lock = true;
             lock_t0 = std::atof(argv[++i]);
             lock_t1 = std::atof(argv[++i]);
+        } else if (arg == "--sim-gnss-vel") {
+            sim_gnss_vel = true;
         } else if (arg == "--local-out" && i + 1 < argc) {
             local_out_path = argv[++i];
         } else {
@@ -204,6 +212,28 @@ int main(int argc, char** argv) {
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec && !(has_blackout && t >= blackout_t0 && t <= blackout_t1)) {
+                    // 模拟接收机原生多普勒速度（在注入位置慢漂之前由干净位置差分得到）
+                    bool has_vel = false;
+                    pose_fusion::Vec3 vel_enu;
+                    if (sim_gnss_vel && (st == 4 || st == 5)) {
+                        if (has_clean_gnss_prev) {
+                            const double dt_g = t - clean_gnss_prev_t;
+                            if (dt_g > 0.05 && dt_g < 5.0) {
+                                const double lat_rad = lat * pose_fusion::kDeg2Rad;
+                                const double vn = (lat - clean_gnss_prev_lat) * 111194.9266 / dt_g;
+                                const double ve = (lon - clean_gnss_prev_lon) * 111194.9266 *
+                                                  std::max(0.1, std::cos(lat_rad)) / dt_g;
+                                if (std::hypot(ve, vn) < 40.0) {
+                                    has_vel = true;
+                                    vel_enu = pose_fusion::Vec3(ve, vn, 0.0);
+                                }
+                            }
+                        }
+                        clean_gnss_prev_t = t;
+                        clean_gnss_prev_lat = lat;
+                        clean_gnss_prev_lon = lon;
+                        has_clean_gnss_prev = true;
+                    }
                     if (has_gnss_spike && !spike_fired && t >= spike_t) {
                         lat += spike_dlat_deg;
                         spike_fired = true;
@@ -221,7 +251,9 @@ int main(int argc, char** argv) {
                         lon += (mp_amp * std::sin(2.0 * pose_fusion::kPi * phase / 4.0)) /
                                (111194.9266 * std::max(0.1, std::cos(lat_rad)));
                     }
-                    const pose_fusion::GnssData d(t, st, lat, lon, alt);
+                    pose_fusion::GnssData d(t, st, lat, lon, alt);
+                    d.has_vel = has_vel;
+                    d.vel_enu = vel_enu;
                     if (bench_mode) {
                         const auto t0 = std::chrono::steady_clock::now();
                         engine.ProcessGnss(d);
@@ -311,11 +343,11 @@ int main(int argc, char** argv) {
     }
     std::printf("diag mode=%d yaw_lock=%d dt=%.4fs odom_scale=%.3f gnss_std=%.3fm odom_std=%.3fm/s "
                 "mag_std=%.3frad max_spd=%.2fm/s rtk_hdg=%d mag_dist=%d "
-                "lever=(%.3f,%.3f)[%d] imu_q=(%.3f,%.3f) slip=%d\n",
+                "lever=(%.3f,%.3f)[%d] imu_q=(%.3f,%.3f) slip=%d cusum=%.3f\n",
                 static_cast<int>(h.mode), h.yaw_locked ? 1 : 0, h.est_imu_dt, h.odom_scale,
                 h.est_gnss_xy_std, h.est_odom_vx_std, h.est_mag_std, h.observed_max_speed,
                 h.rtk_heading_count, h.mag_disturbed ? 1 : 0,
                 h.est_lever_arm.x, h.est_lever_arm.y, h.lever_arm_updates,
-                h.est_gyro_var, h.est_acce_var, h.wheel_slipping ? 1 : 0);
+                h.est_gyro_var, h.est_acce_var, h.wheel_slipping ? 1 : 0, h.rtk_cusum_norm);
     return 0;
 }

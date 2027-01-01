@@ -355,6 +355,24 @@ def main():
         if we:
             print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
 
+    print("\n================ SUITE C2b: ULTRA-SLOW DRIFT (BOILING-FROG, status=4 kept!) ================")
+    us_cases = [
+        ("6-24-2 2cm/s 120s E", "6-24-2.txt", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0"]),
+        ("6-24-2 2cm/s 120s E nm", "6-24-2.txt", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0", "--no-mag"]),
+        ("6-6-2  2cm/s 100s N", "6-6-2.txt", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020"]),
+        ("6-6-2  2cm/s 100s N nm", "6-6-2.txt", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020", "--no-mag"]),
+        ("6-24-2 static 8mm/s 180s", "6-24-2.txt", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0"]),
+        ("6-24-2 static 8mm/s nm", "6-24-2.txt", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0", "--no-mag"]),
+        ("6-24-2 no-odom doppler", "6-24-2.txt", 700, 790, ["--no-odom", "--sim-gnss-vel", "--inject-gnss-drift", "700", "790", "0.020", "0"]),
+    ]
+    for label, ds, t0, t1, extra in us_cases:
+        ip = os.path.join(DATA_DIR, ds)
+        safe = "".join(ch if ch.isalnum() else "_" for ch in label)
+        op, _, diag = run_case(ip, f"C2b_{safe}.txt", extra_args=extra)
+        we = eval_window_error(ip, load_output(op), t0, t1)
+        if we:
+            print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
+
     print("\n================ SUITE C3: FULL --no-mag COLD START ================")
     for ds, skip_b in [("6-24-2.txt", 400), ("6-25-2.txt", 400), ("6-6-2.txt", 1500),
                        ("6-13-1.txt", 1500), ("6-6-1.txt", 1500), ("6-6-3.txt", 1500),
