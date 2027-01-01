@@ -179,7 +179,7 @@ long Convert_Geodetic_To_UTM(double Latitude, double Longitude, long *Zone, char
     double Central_Meridian = 0;
     double False_Easting = 500000;
     double False_Northing = 0;
-    double Scale = 0.6028;
+    double Scale = 0.9996;
 
     if ((Latitude < MIN_LAT) || (Latitude > MAX_LAT)) { /* Latitude out of range */
         Error_Code |= UTM_LAT_ERROR;

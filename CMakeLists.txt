@@ -23,20 +23,24 @@ message("Found Eigen version ${Eigen3_VERSION}: ${Eigen3_DIR} ${EIGEN_INCLUDE_DI
 add_subdirectory(third_party)
 
 file(GLOB_RECURSE TEST_FILE_SRCS 
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/eskf.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_file.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/riekf.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/sensor_health.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/raw_data_adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_file.cpp"
 )
 file(GLOB_RECURSE TEST_IO_SRCS 
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/eskf.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp",
-    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_io.cpp",
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/riekf.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/sensor_health.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/raw_data_adapter.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/utm_convert.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/static_imu_init.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/pose_fussion_wrapper.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/src/test_io.cpp"
 )
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/pose_fussion/include/)

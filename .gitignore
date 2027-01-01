@@ -9,8 +9,12 @@
 
 compile/*
 output/*
+build/
 .vscode/*
 data/*
+data_clean/
+__pycache__/
+*.pyc
 
 # Precompiled Headers
 *.gch

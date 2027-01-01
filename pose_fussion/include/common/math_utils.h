@@ -8,11 +8,15 @@
 // #include <map>
 // #include <numeric>
 // #include <opencv2/core.hpp>
+#include <algorithm>
+#include <cmath>
 #include <deque>
+#include <numeric>
 #include "eigen_types.h"
 
 /// 常用的数学函数
-namespace pose_fusion::math {
+namespace pose_fusion {
+namespace math {
 
 // 常量定义
 constexpr double kDEG2RAD = M_PI / 180.0;  // deg->rad
@@ -31,11 +35,53 @@ constexpr double G_m_s2 = 9.81;            // 重力大小
 #define M_PI2 (M_PI / 2)
 #endif
 
-#define WRAP_TO_2PI(phi) fmod((phi + M_2PI), M_2PI)
+inline double Clamp(double v, double lo, double hi) {
+    return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
 
-// #define WRAP_TO_PI(phi)   fmod((phi + M_PI), M_2PI) - M_PI
+inline double WrapToPi(double angle) {
+    return std::atan2(std::sin(angle), std::cos(angle));
+}
 
-#define WRAP_TO_PI(phi) static_cast<double>((WRAP_TO_2PI(phi) > M_PI) ? (WRAP_TO_2PI(phi) - M_2PI) : WRAP_TO_2PI(phi))
+inline double WrapTo2Pi(double angle) {
+    double a = std::fmod(angle, M_2PI);
+    if (a < 0.0) {
+        a += M_2PI;
+    }
+    return a;
+}
+
+inline void RotationToRPY(const Mat3d& R, double& roll, double& pitch, double& yaw) {
+    pitch = std::asin(Clamp(-R(2, 0), -1.0, 1.0));
+    const double cos_p = std::hypot(R(0, 0), R(1, 0));
+    if (cos_p > 1e-6) {
+        roll = std::atan2(R(2, 1), R(2, 2));
+        yaw = std::atan2(R(1, 0), R(0, 0));
+    } else {
+        roll = std::atan2(-R(1, 2), R(1, 1));
+        yaw = 0.0;
+    }
+}
+
+inline SO3 RPYToSO3(double roll, double pitch, double yaw) {
+    return SO3::rotZ(yaw) * SO3::rotY(pitch) * SO3::rotX(roll);
+}
+
+inline Mat3d LeftJacobianSO3(const Vec3d& phi) {
+    const double theta = phi.norm();
+    const Mat3d K = SO3::hat(phi);
+    if (theta < 1e-6) {
+        return Mat3d::Identity() + 0.5 * K + (1.0 / 6.0) * (K * K);
+    }
+    const double theta2 = theta * theta;
+    const double c1 = (1.0 - std::cos(theta)) / theta2;
+    const double c2 = (theta - std::sin(theta)) / (theta2 * theta);
+    return Mat3d::Identity() + c1 * K + c2 * (K * K);
+}
+
+#define WRAP_TO_2PI(phi) pose_fusion::math::WrapTo2Pi(phi)
+
+#define WRAP_TO_PI(phi) pose_fusion::math::WrapToPi(phi)
 
 #ifndef DEG2RAD
 #define DEG2RAD(angle) ((angle * M_PI) / 180)
@@ -137,8 +183,11 @@ struct MovingAverageFilter {
     std::deque<T> window;  // 滑动窗口
 
     T filter(const T& new_value) {
+        if (window_size < 1) {
+            window_size = 1;
+        }
         window.push_back(new_value);
-        if ((!window.empty()) && window.size() > window_size) {
+        while (static_cast<int>(window.size()) > window_size) {
             window.pop_front();
         }
 
@@ -146,7 +195,7 @@ struct MovingAverageFilter {
         for (const auto& value : window) {
             sum += value;
         }
-        return sum / window.size();
+        return sum / static_cast<double>(window.size());
     }
 
     void clear () {
@@ -807,6 +856,7 @@ bool CheckNaN(const Eigen::Matrix<S, rows, cols>& m) {
 //     return true;
 // }
 
-}  // namespace sad::math
+}  // namespace math
+}  // namespace pose_fusion
 
 #endif  // COMMON_MATH_UTILS_H

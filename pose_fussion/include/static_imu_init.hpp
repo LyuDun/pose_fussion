@@ -10,8 +10,6 @@
 #include "common/eigen_types.h"
 #include "pose_fussion_struct.hpp"
 
-#define Sleep(X) std::this_thread::sleep_for(chrono::milliseconds((X)))
-
 namespace pose_fusion {
 
 /**
@@ -45,7 +43,12 @@ class StaticIMUInit {
     Vec3d GetInitBa() const { return init_ba_; }
     Vec3d GetInitBm() const { return init_bm_; }
     Vec3d GetGravity() const { return gravity_; }
-    double GetOriginMagYaw() const {return origin_mag_yaw_;}
+    double GetOriginMagYaw() const { return origin_mag_yaw_; }
+    SO3 GetInitR() const { return init_R_; }
+    double GetInitMagNorm() const { return init_mag_norm_; }
+    double GetInitMagDip() const { return init_mag_dip_; }
+    double GetEstImuDt() const { return est_imu_dt_; }
+    bool HasMag() const { return has_mag_; }
 
    private:
     /// 尝试对系统初始化
@@ -60,7 +63,12 @@ class StaticIMUInit {
     Vec3d init_ba_ = Vec3d::Zero();   // 加计初始零偏
     Vec3d init_bm_ = Vec3d::Zero();   // 磁力初始零偏
     Vec3d gravity_ = Vec3d::Zero();   // 重力
+    SO3 init_R_;                      // 初始姿态
     double origin_mag_yaw_ = 0.0;     // 初始磁力计指向的航向角
+    double init_mag_norm_ = 0.0;      // 初始磁场模长
+    double init_mag_dip_ = 0.0;       // 初始磁倾角 (rad)
+    double est_imu_dt_ = 0.04;        // 初始化期实测 IMU 采样周期 (s)
+    bool has_mag_ = false;            // 是否包含有效磁力计数据
     bool is_static_ = false;          // 标志车辆是否静止
     std::deque<IMU> init_imu_deque_;  // IMU初始化用的数据
     std::deque<Mag> init_mag_deque_;  // 磁力计初始化用的数据
