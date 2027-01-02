@@ -180,6 +180,7 @@ void OdomGuard::Reset() {
     stalled_spin_ = false;
     vel_win_.clear();
     odom_scale_ = 1.0;
+    scale_var_ = 0.40 * 0.40;
     scale_updates_ = 0;
     seg_dist_ = 0.0;
     seg_vx_sum_ = 0.0;
@@ -194,7 +195,7 @@ void OdomGuard::AccumulateImuAccelX(double dt, double lin_ax_body) {
 
 void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
                        double recent_gnss_speed, bool gnss_fresh, bool imu_calm,
-                       double slip_vw_thresh, double long_dv_thresh) {
+                       double slip_vw_thresh, double long_dv_thresh, double acce_var) {
     if (std::fabs(vx) < 0.005 && std::fabs(vw) < 0.005) {
         if (imu_calm && std::fabs(last_gyro_z) < 0.05) {
             zero_fault_count_ = 0;
@@ -234,16 +235,21 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
         vel_win_.pop_front();
     }
     if (healthy_ && vel_win_.size() >= 2 && (t - vel_win_.front().t) >= 0.25) {
+        const double dt_w = t - vel_win_.front().t;
         const double dv_odom = odom_scale_ * (vx - vel_win_.front().vx);
         const double dv_imu = imu_dv_accum_ - vel_win_.front().imu_dv;
         const double dv_err = std::fabs(dv_odom - dv_imu);
-        if (dv_err > long_dv_thresh) {
+        // 由加速度计过程噪声与轮速尺度不确定度推导物理 Δv 标准差
+        const double sigma_dv = std::sqrt(acce_var * acce_var * dt_w + 0.08 * 0.08 +
+                                          std::pow(0.15 * GetScaleStd() * std::fabs(dv_odom), 2));
+        const double eff_dv_th = std::max(long_dv_thresh, 3.5 * sigma_dv);
+        if (dv_err > eff_dv_th) {
             ++long_dv_streak_;
             if (long_dv_streak_ >= 2) {
                 long_slip_until_ = std::max(long_slip_until_, t + 1.5);
                 last_slip_time_ = t;
                 last_long_slip_time_ = t;
-                const double s = Clamp(6.0 + 12.0 * (dv_err / long_dv_thresh - 1.0), 6.0, 25.0);
+                const double s = Clamp(6.0 + 12.0 * (dv_err / eff_dv_th - 1.0), 6.0, 25.0);
                 long_slip_scale_ = std::max(long_slip_scale_, s);
             }
         } else {
@@ -289,14 +295,18 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
     has_odom_ = true;
 }
 
-void OdomGuard::UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx) {
+void OdomGuard::UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx,
+                            double gnss_xy_std) {
     if (!healthy_ || RecentlyLongSlipped(last_time_, 3.0) || stalled_spin_ ||
         std::fabs(avg_odom_vx) <= 0.08 || std::fabs(dist_odom_raw) <= 0.25) {
         return;
     }
     const double s_meas = Clamp(dist_gnss_xy / std::fabs(dist_odom_raw), 0.45, 2.2);
-    const double gain = (scale_updates_ < 10) ? 0.25 : 0.06;
-    odom_scale_ = Clamp(odom_scale_ + gain * (s_meas - odom_scale_), 0.5, 2.0);
+    const double eff_sg = std::max(0.03, gnss_xy_std);
+    const double r_s = (2.0 * eff_sg * eff_sg) / (dist_odom_raw * dist_odom_raw) + 0.04 * 0.04;
+    const double K = Clamp(scale_var_ / (scale_var_ + r_s), 0.04, 0.45);
+    odom_scale_ = Clamp(odom_scale_ + K * (s_meas - odom_scale_), 0.5, 2.0);
+    scale_var_ = std::max(0.025 * 0.025, (1.0 - K) * scale_var_);
     ++scale_updates_;
 }
 
@@ -441,12 +451,17 @@ void RtkConsistencyGuard::Reset() {
     has_psi_ = false;
     psi_gl_ = 0.0;
     last_clean_time_ = 0.0;
+    last_clean_path_ = 0.0;
     last_clean_gnss_.SetZero();
     last_clean_local_.SetZero();
-    has_seen_gnss_ = false;
-    last_seen_gnss_time_ = 0.0;
+    cum_path_len_ = 0.0;
+    has_prev_local_ = false;
+    prev_local_xy_ = Vec2::Zero();
+    has_seen_fixed_ = false;
+    last_seen_fixed_time_ = 0.0;
     has_streak_ = false;
     streak_anchor_time_ = 0.0;
+    streak_anchor_path_ = 0.0;
     streak_anchor_gnss_ = Vec2::Zero();
     streak_anchor_local_ = Vec2::Zero();
     last_raw_time_ = 0.0;
@@ -454,10 +469,7 @@ void RtkConsistencyGuard::Reset() {
     last_raw_local_ = Vec2::Zero();
     consistent_step_streak_ = 0;
     smooth_recovery_until_ = -1e9;
-    clean_hist_.clear();
-    slow_hist_.clear();
-    has_static_anchor_ = false;
-    static_anchor_gnss_ = Vec2::Zero();
+    anchors_.clear();
     cusum_vec_ = Vec2::Zero();
     pending_cusum_vec_ = Vec2::Zero();
     has_pending_cusum_ = false;
@@ -469,23 +481,81 @@ void RtkConsistencyGuard::Reset() {
     doppler_cusum_ = Vec2::Zero();
 }
 
+double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dpl, double dL, double dt,
+                                                   double gnss_xy_std, double odom_scale_std,
+                                                   double yaw_std) {
+    const double eff_sg = std::max(0.03, gnss_xy_std);
+    const double v_bar = (dt > 0.05) ? std::min(5.0, dL / dt) : 0.0;
+    const double sync_std = 0.08 * v_bar;  // 时间同步抖动噪声：静止为 0，运动时随速度线性增长
+    const double v_iso = 2.0 * eff_sg * eff_sg + 0.035 * 0.035 * dL + 0.004 * 0.004 * dt +
+                         sync_std * sync_std + 0.030 * 0.030;
+    const double D = dpl.Norm();
+    if (D < 1e-4) {
+        return r.Norm() / std::sqrt(v_iso);
+    }
+    const double invD = 1.0 / D;
+    const double ux = dpl.x * invD, uy = dpl.y * invD;
+    const double r_par = r.x * ux + r.y * uy;
+    const double r_perp = -r.x * uy + r.y * ux;
+    const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.15) + 0.0015 * std::sqrt(std::max(0.0, dt));
+    const double v_par = v_iso + (odom_scale_std * D) * (odom_scale_std * D);
+    const double v_perp = v_iso + (eff_yaw_std * D) * (eff_yaw_std * D);
+    return std::sqrt((r_par * r_par) / v_par + (r_perp * r_perp) / v_perp);
+}
+
+void RtkConsistencyGuard::PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, double cum_path) {
+    if (!anchors_.empty() && (t - anchors_.back().t) < 1.0) return;
+    anchors_.push_back(Anchor(t, g_xy, l_xy, cum_path));
+    if (anchors_.size() <= 20) return;
+
+    // 零堆分配对数稀疏化：保留 1s, 2s, 4s, ..., 260s 多时间尺度锚点
+    Anchor kept[24];
+    int n_kept = 0;
+    const int n = anchors_.size();
+    kept[n_kept++] = anchors_[n - 1];
+    for (int i = n - 2; i >= 0 && n_kept < 20; --i) {
+        const double age = t - anchors_[i].t;
+        if (age > 260.0) break;
+        const double req_gap = std::max(1.0, 0.25 * age);
+        if ((kept[n_kept - 1].t - anchors_[i].t) >= req_gap) {
+            kept[n_kept++] = anchors_[i];
+        }
+    }
+    anchors_.clear();
+    for (int i = n_kept - 1; i >= 0; --i) {
+        anchors_.push_back(kept[i]);
+    }
+}
+
 RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     double t, const Vec3& gnss_body_pos, const Vec3& local_p,
     double global_yaw, double local_yaw, bool yaw_locked,
     bool is_static, bool is_float,
-    bool odom_fresh_healthy, int odom_scale_updates,
-    const FilterOptions& options, bool odom_recently_slipped,
+    bool odom_fresh_healthy, double odom_scale_std,
+    double gnss_xy_std, double yaw_std_rad,
+    const FilterOptions& options, bool odom_recently_long_slip,
     bool has_gnss_vel, const Vec2& gnss_vel_xy) {
     EvalResult res;
     if (!options.enable_rtk_consistency_guard) return res;
 
-    const double gap = has_seen_gnss_ ? (t - last_seen_gnss_time_) : 0.0;
-    const bool after_true_blackout = has_seen_gnss_ && (gap > 8.0);
-    last_seen_gnss_time_ = t;
-    has_seen_gnss_ = true;
+    const double fixed_gap = (!is_float && has_seen_fixed_) ? (t - last_seen_fixed_time_) : 0.0;
+    const bool after_true_blackout = (!is_float && !slow_drift_active_ && has_seen_fixed_ && fixed_gap > 8.0);
+    if (!is_float) {
+        last_seen_fixed_time_ = t;
+        has_seen_fixed_ = true;
+    }
 
     const Vec2 g_xy = gnss_body_pos.Head2();
     const Vec2 l_xy = local_p.Head2();
+
+    if (odom_fresh_healthy) {
+        if (has_prev_local_) {
+            const double dstep = (l_xy - prev_local_xy_).Norm();
+            if (std::isfinite(dstep) && dstep < 5.0) cum_path_len_ += dstep;
+        }
+        prev_local_xy_ = l_xy;
+        has_prev_local_ = true;
+    }
 
     // 真实失锁（消息静默 > 8s）返回：仅在健康轮速计模式下启用平滑步长限幅（避免高速车载如 4.txt 隧道出口拖尾）
     if (after_true_blackout && !is_float && odom_fresh_healthy) {
@@ -493,13 +563,11 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         has_psi_ = yaw_locked;
         if (yaw_locked) psi_gl_ = WrapToPi(global_yaw - local_yaw);
         last_clean_time_ = t;
+        last_clean_path_ = cum_path_len_;
         last_clean_gnss_ = gnss_body_pos;
         last_clean_local_ = local_p;
-        clean_hist_.clear();
-        clean_hist_.push_back(CleanSample(t, g_xy, l_xy));
-        slow_hist_.clear();
-        slow_hist_.push_back(CleanSample(t, g_xy, l_xy));
-        has_static_anchor_ = false;
+        anchors_.clear();
+        anchors_.push_back(Anchor(t, g_xy, l_xy, cum_path_len_));
         cusum_vec_ = Vec2::Zero();
         pending_cusum_vec_ = Vec2::Zero();
         has_pending_cusum_ = false;
@@ -524,11 +592,9 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         res.is_clean = false;
     }
 
-    if (odom_recently_slipped) {
-        clean_hist_.clear();
-        slow_hist_.clear();
+    if (odom_recently_long_slip) {
+        anchors_.clear();
         has_clean_ = false;
-        has_static_anchor_ = false;
         cusum_vec_ = Vec2::Zero();
         pending_cusum_vec_ = Vec2::Zero();
         has_pending_cusum_ = false;
@@ -545,13 +611,14 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         return res;
     }
 
-    // 可选：GNSS 多普勒速度 vs 位置差分 CUSUM（即使完全无轮速计也能抓出假固定解超慢漂移；跨短时 FLOAT 保持衰减）
+    const double eff_sg = std::max(0.03, gnss_xy_std);
+
+    // 可选：GNSS 多普勒速度 vs 位置差分 CUSUM（无轮速计亦有效；阈值按 GNSS 精度自适应缩放）
     if (has_gnss_vel && gnss_vel_xy.AllFinite()) {
         if (has_doppler_prev_) {
             const double dt_d = t - last_doppler_t_;
             if (dt_d > 0.05 && dt_d < 30.0) {
-                const double decay = std::exp(-dt_d / 90.0);
-                doppler_cusum_ *= decay;
+                doppler_cusum_ *= std::exp(-dt_d / 90.0);
                 if (dt_d < 5.0) {
                     const Vec2 dp_g = g_xy - last_doppler_gnss_xy_;
                     const Vec2 dp_v = (last_doppler_vel_xy_ + gnss_vel_xy) * (0.5 * dt_d);
@@ -583,7 +650,8 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         last_doppler_vel_xy_ = gnss_vel_xy;
         has_doppler_prev_ = true;
 
-        if (!is_float && doppler_cusum_.Norm() > options.rtk_cusum_thresh) {
+        const double doppler_th = std::max(0.30, 8.0 * eff_sg);
+        if (!is_float && doppler_cusum_.Norm() > doppler_th) {
             slow_drift_active_ = true;
             res.accept = false;
             res.allow_heading = false;
@@ -593,71 +661,62 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         }
     }
 
-    if (!has_clean_) return res;
-
-    // 静止非滚动锚点：彻底消除慢漂被滚动吸收进 last_clean_gnss_ 的“温水煮青蛙”漏洞
-    if (is_static && odom_fresh_healthy) {
-        if (!has_static_anchor_) {
-            static_anchor_gnss_ = last_clean_gnss_.Head2();
-            has_static_anchor_ = true;
-        }
-        if ((g_xy - static_anchor_gnss_).Norm() > options.rtk_static_drift_thresh) {
-            slow_drift_active_ = true;
-            res.accept = false;
-            res.allow_heading = false;
-            res.allow_adapt = false;
-            res.is_clean = false;
-            return res;
-        }
-    } else if (!is_static) {
-        has_static_anchor_ = false;
-    }
-
-    if (!odom_fresh_healthy || !yaw_locked || !has_psi_) return res;
+    if (!has_clean_ || !odom_fresh_healthy) return res;
+    const bool can_rotate = (yaw_locked && has_psi_);
+    if (!can_rotate && !is_static && !slow_drift_active_) return res;
 
     const double dt_clean = t - last_clean_time_;
     if (dt_clean <= 0.05) return res;
 
     const Vec2 dp_gnss = g_xy - last_clean_gnss_.Head2();
-    const Vec2 dp_loc_g = RotateLocalToGlobal(l_xy - last_clean_local_.Head2());
+    const double dL_clean = std::max(0.0, cum_path_len_ - last_clean_path_);
+    const Vec2 dp_loc_g = can_rotate ? RotateLocalToGlobal(l_xy - last_clean_local_.Head2()) : Vec2::Zero();
     const double d_loc = dp_loc_g.Norm();
     const Vec2 offset_vec = dp_gnss - dp_loc_g;
-    const double err_short = offset_vec.Norm();
-    const double base_scale_margin = (odom_scale_updates >= 5) ? 0.18 : ((odom_scale_updates >= 3) ? 0.35 : 0.55);
-    const double scale_margin = slow_drift_active_ ? std::min(base_scale_margin, 0.18) : base_scale_margin;
-    const double time_slack = slow_drift_active_ ? (0.012 * std::min(dt_clean, 12.0))
-                                                 : (0.08 * std::min(dt_clean, 5.0));
-    const double tol_short = std::max(0.20, scale_margin * d_loc + time_slack);
 
-    double err_long = 0.0;
-    double tol_long = 1e9;
-    if (!clean_hist_.empty()) {
-        const CleanSample& ref = clean_hist_.front();
-        const double dt_long = t - ref.t;
-        if (dt_long >= 1.5 && dt_long <= 30.0) {
-            const Vec2 dpg_long = g_xy - ref.gnss_xy;
-            const Vec2 dpl_long = RotateLocalToGlobal(l_xy - ref.local_xy);
-            const double long_margin = (odom_scale_updates >= 5) ? 0.08 : ((odom_scale_updates >= 3) ? 0.35 : 0.55);
-            err_long = (dpg_long - dpl_long).Norm();
-            tol_long = std::max(0.20, long_margin * dpl_long.Norm() + 0.012 * dt_long);
+    // 1) 统一 2x2 各向异性多尺度 GLR（天然统一覆盖短窗跳变、多径、静止 8mm/s 慢漂与 120~260s 长时漂移）
+    const double eff_scale_std = slow_drift_active_ ? std::min(odom_scale_std, 0.06) : odom_scale_std;
+    double z_glr = 0.0;
+    if (can_rotate) {
+        z_glr = ComputeNormalizedSigma(offset_vec, dp_loc_g, dL_clean, dt_clean,
+                                       eff_sg, eff_scale_std, yaw_std_rad);
+    } else if (is_static && dL_clean < 0.05) {
+        z_glr = ComputeNormalizedSigma(dp_gnss, Vec2::Zero(), dL_clean, dt_clean,
+                                       eff_sg, eff_scale_std, yaw_std_rad);
+    } else if (!is_static) {
+        const double d_loc_raw = (l_xy - last_clean_local_.Head2()).Norm();
+        const Vec2 r_lb(std::fabs(dp_gnss.Norm() - d_loc_raw), 0.0);
+        const Vec2 dpl_lb(d_loc_raw, 0.0);
+        z_glr = ComputeNormalizedSigma(r_lb, dpl_lb, dL_clean, dt_clean,
+                                       eff_sg, eff_scale_std, yaw_std_rad);
+    }
+    for (int i = 0; i < anchors_.size(); ++i) {
+        const Anchor& a = anchors_[i];
+        const double dt_a = t - a.t;
+        if (dt_a < 0.15 || dt_a > 260.0) continue;
+        const double dL_a = std::max(0.0, cum_path_len_ - a.cum_path);
+        const Vec2 dpg_a = g_xy - a.gnss_xy;
+        double z_a = 0.0;
+        if (can_rotate) {
+            const Vec2 dpl_a = RotateLocalToGlobal(l_xy - a.local_xy);
+            z_a = ComputeNormalizedSigma(dpg_a - dpl_a, dpl_a, dL_a, dt_a,
+                                         eff_sg, eff_scale_std, yaw_std_rad);
+        } else if (is_static && dL_a < 0.05) {
+            z_a = ComputeNormalizedSigma(dpg_a, Vec2::Zero(), dL_a, dt_a,
+                                         eff_sg, eff_scale_std, yaw_std_rad);
+        } else if (!is_static) {
+            const double d_loc_a = (l_xy - a.local_xy).Norm();
+            const Vec2 r_lb(std::fabs(dpg_a.Norm() - d_loc_a), 0.0);
+            const Vec2 dpl_lb(d_loc_a, 0.0);
+            z_a = ComputeNormalizedSigma(r_lb, dpl_lb, dL_a, dt_a,
+                                         eff_sg, eff_scale_std, yaw_std_rad);
         }
+        if (z_a > z_glr) z_glr = z_a;
     }
 
-    // 120s 慢时间尺度历史锚点 + 2D 矢量 Page-CUSUM（静止或轮速尺度收敛后启用，避免误拦未标定轮径）
-    double slow_ratio = 0.0;
-    double cusum_ratio = 0.0;
-    if (odom_scale_updates >= 5 || is_static) {
-        if (!slow_hist_.empty()) {
-            const CleanSample& sref = slow_hist_.front();
-            const double dt_slow = t - sref.t;
-            if (dt_slow >= 30.0 && dt_slow <= 130.0) {
-                const Vec2 dpg_slow = g_xy - sref.gnss_xy;
-                const Vec2 dpl_slow = RotateLocalToGlobal(l_xy - sref.local_xy);
-                const double tol_slow = std::max(0.35, 0.065 * dpl_slow.Norm() + 0.005 * dt_slow);
-                slow_ratio = (dpg_slow - dpl_slow).Norm() / tol_slow;
-            }
-        }
-
+    // 2) 白化 2D 矢量 Page-CUSUM（静止或轮速尺度收敛后启用，按 GNSS 精度自适应缩放）
+    double z_cusum = 0.0;
+    if ((odom_scale_std < 0.08 || is_static) && (can_rotate || (is_static && dL_clean < 0.05))) {
         Vec2 cusum_cand = cusum_vec_;
         if (dt_clean > 0.05 && (dt_clean < 5.0 || slow_drift_active_)) {
             const double decay = std::exp(-dt_clean / std::max(10.0, options.rtk_cusum_tau_sec));
@@ -670,18 +729,16 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
                 cusum_cand *= ((nrm - allow) / nrm);
             }
         }
-        if (options.rtk_cusum_thresh > 1e-3) {
-            cusum_ratio = cusum_cand.Norm() / options.rtk_cusum_thresh;
-        }
+        const double eff_cusum_th = std::max(options.rtk_cusum_thresh, 8.0 * eff_sg);
+        z_cusum = options.rtk_glr_reject_sigma * (cusum_cand.Norm() / eff_cusum_th);
         pending_cusum_vec_ = cusum_cand;
         has_pending_cusum_ = true;
     } else {
         has_pending_cusum_ = false;
     }
 
-    const double worst_ratio = std::max(std::max(err_short / tol_short, err_long / tol_long),
-                                        std::max(slow_ratio, cusum_ratio));
-    if (worst_ratio <= 1.0) {
+    const double z_max = std::max(z_glr, z_cusum);
+    if (z_max <= options.rtk_glr_soft_sigma) {
         slow_drift_active_ = false;
         has_streak_ = false;
         consistent_step_streak_ = 0;
@@ -689,7 +746,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     }
 
     has_pending_cusum_ = false;
-    if (cusum_ratio > 1.0 || slow_ratio > 1.0) {
+    if (z_max > options.rtk_glr_reject_sigma) {
         slow_drift_active_ = true;
     }
 
@@ -698,23 +755,31 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         if (!has_streak_ || dt_raw <= 0.0 || dt_raw > 5.0) {
             has_streak_ = true;
             streak_anchor_time_ = t;
+            streak_anchor_path_ = cum_path_len_;
             streak_anchor_gnss_ = g_xy;
             streak_anchor_local_ = l_xy;
             consistent_step_streak_ = 1;
         } else {
-            const double step_err = ((g_xy - last_raw_gnss_) - RotateLocalToGlobal(l_xy - last_raw_local_)).Norm();
-            const Vec2 streak_err_vec = (g_xy - streak_anchor_gnss_) - RotateLocalToGlobal(l_xy - streak_anchor_local_);
-            const double cum_err = streak_err_vec.Norm();
+            const Vec2 dpl_step = can_rotate ? RotateLocalToGlobal(l_xy - last_raw_local_) : Vec2::Zero();
+            const Vec2 step_vec = (g_xy - last_raw_gnss_) - dpl_step;
+            const double z_step = ComputeNormalizedSigma(step_vec, dpl_step, dpl_step.Norm(), dt_raw,
+                                                         eff_sg, odom_scale_std, yaw_std_rad);
+            const Vec2 dpl_streak = can_rotate ? RotateLocalToGlobal(l_xy - streak_anchor_local_) : Vec2::Zero();
+            const Vec2 streak_err_vec = (g_xy - streak_anchor_gnss_) - dpl_streak;
+            const double dL_streak = std::max(0.0, cum_path_len_ - streak_anchor_path_);
+            const double z_cum = ComputeNormalizedSigma(streak_err_vec, dpl_streak, dL_streak,
+                                                        t - streak_anchor_time_,
+                                                        eff_sg, odom_scale_std, yaw_std_rad);
             const double off_norm = offset_vec.Norm();
             const double drift_proj = (off_norm > 0.05)
                                           ? ((streak_err_vec.x * offset_vec.x + streak_err_vec.y * offset_vec.y) / off_norm)
                                           : 0.0;
-            const bool still_drifting_away = (drift_proj > 0.05);
-            const double cum_tol = is_static ? 0.06 : std::max(0.20, 0.12 * (l_xy - streak_anchor_local_).Norm());
-            if (step_err < 0.25 && cum_err <= cum_tol && !still_drifting_away) {
+            const bool still_drifting_away = (drift_proj > std::max(0.04, 1.2 * eff_sg));
+            if (z_step < 3.0 && z_cum < 2.2 && !still_drifting_away) {
                 ++consistent_step_streak_;
             } else {
                 streak_anchor_time_ = t;
+                streak_anchor_path_ = cum_path_len_;
                 streak_anchor_gnss_ = g_xy;
                 streak_anchor_local_ = l_xy;
                 consistent_step_streak_ = 1;
@@ -731,13 +796,11 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         if (recovery_ready) {
             smooth_recovery_until_ = t + options.rtk_recovery_blend_sec;
             last_clean_time_ = t;
+            last_clean_path_ = cum_path_len_;
             last_clean_gnss_ = gnss_body_pos;
             last_clean_local_ = local_p;
-            clean_hist_.clear();
-            clean_hist_.push_back(CleanSample(t, g_xy, l_xy));
-            slow_hist_.clear();
-            slow_hist_.push_back(CleanSample(t, g_xy, l_xy));
-            has_static_anchor_ = false;
+            anchors_.clear();
+            anchors_.push_back(Anchor(t, g_xy, l_xy, cum_path_len_));
             cusum_vec_ = Vec2::Zero();
             pending_cusum_vec_ = Vec2::Zero();
             has_pending_cusum_ = false;
@@ -755,7 +818,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         }
     }
 
-    if (worst_ratio > 1.35 || cusum_ratio > 1.0 || slow_ratio > 1.0 || slow_drift_active_) {
+    if (z_max > options.rtk_glr_reject_sigma || slow_drift_active_) {
         res.accept = false;
         res.allow_heading = false;
         res.allow_adapt = false;
@@ -763,11 +826,12 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         return res;
     }
 
+    const double ratio = z_max / std::max(0.5, options.rtk_glr_soft_sigma);
     res.accept = true;
     res.allow_heading = false;
     res.allow_adapt = false;
     res.is_clean = false;
-    res.extra_noise_scale = Clamp(worst_ratio * worst_ratio * 6.0, 6.0, 20.0);
+    res.extra_noise_scale = Clamp(ratio * ratio * 4.0, 4.0, 16.0);
     return res;
 }
 
@@ -788,25 +852,12 @@ void RtkConsistencyGuard::OnAccepted(double t, const Vec3& gnss_body_pos, const 
     }
 
     last_clean_time_ = t;
+    last_clean_path_ = cum_path_len_;
     last_clean_gnss_ = gnss_body_pos;
     last_clean_local_ = local_p;
     has_clean_ = true;
 
-    const Vec2 g_xy = gnss_body_pos.Head2();
-    const Vec2 l_xy = local_p.Head2();
-    if (clean_hist_.empty() || (t - clean_hist_.back().t) >= 1.0) {
-        clean_hist_.push_back(CleanSample(t, g_xy, l_xy));
-    }
-    while (clean_hist_.size() > 1 && (t - clean_hist_.front().t) > 25.0) {
-        clean_hist_.pop_front();
-    }
-
-    if (slow_hist_.empty() || (t - slow_hist_.back().t) >= 4.0) {
-        slow_hist_.push_back(CleanSample(t, g_xy, l_xy));
-    }
-    while (slow_hist_.size() > 1 && (t - slow_hist_.front().t) > 120.0) {
-        slow_hist_.pop_front();
-    }
+    PushAnchor(t, gnss_body_pos.Head2(), local_p.Head2(), cum_path_len_);
 }
 
 // ===================== TrajectoryYawAligner =====================
@@ -925,10 +976,13 @@ inline Mat2 Rot2D(double yaw) {
 
 }  // namespace
 
-void LeverArmCalibrator::Configure(const Vec3& init_lever, double prior_std) {
+void LeverArmCalibrator::Configure(const Vec3& init_lever, double wide_prior_std) {
     lever_ = init_lever;
-    const double ps = std::max(0.05, prior_std);
-    P_ = Mat2::Identity() * (ps * ps);
+    wide_prior_std_ = std::max(0.10, wide_prior_std);
+    // 贝叶斯自适应先验：未测量(0,0)采用宽先验快速收敛；已给出非零标定值采用紧先验保护稳态精度
+    const double init_std = (init_lever.Head2().Norm() < 1e-3) ? wide_prior_std_ : 0.025;
+    P_ = Mat2::Identity() * (init_std * init_std);
+    mismatch_streak_ = 0;
     updates_ = 0;
     has_anchor_ = false;
 }
@@ -991,8 +1045,8 @@ bool LeverArmCalibrator::Update(double t, const Vec2& z_ant_xy, const Vec2& loca
     const Vec2 innov(y.x - (H(0, 0) * lever_.x + H(0, 1) * lever_.y),
                      y.y - (H(1, 0) * lever_.x + H(1, 1) * lever_.y));
 
-    const Mat2 PHt = P_ * H.Transpose();
-    const Mat2 S = H * PHt + R_mat;
+    Mat2 PHt = P_ * H.Transpose();
+    Mat2 S = H * PHt + R_mat;
     Mat2 S_inv;
     if (!S.AllFinite() || !Invert2(S, S_inv, 1e-18)) {
         anchor_t_ = t;
@@ -1003,8 +1057,38 @@ bool LeverArmCalibrator::Update(double t, const Vec2& z_ant_xy, const Vec2& loca
         return false;
     }
 
-    const double d2 = innov.x * (S_inv(0, 0) * innov.x + S_inv(0, 1) * innov.y) +
-                      innov.y * (S_inv(1, 0) * innov.x + S_inv(1, 1) * innov.y);
+    double d2 = innov.x * (S_inv(0, 0) * innov.x + S_inv(0, 1) * innov.y) +
+                innov.y * (S_inv(1, 0) * innov.x + S_inv(1, 1) * innov.y);
+    // 贝叶斯先验失配自愈：若非零初值严重错误（连续 2 次转弯 >3σ 失配），自动放宽先验重新收敛
+    if (std::isfinite(d2) && d2 > 9.0 && P_(0, 0) < 0.15 * 0.15) {
+        ++mismatch_streak_;
+        if (mismatch_streak_ >= 2) {
+            P_ = Mat2::Identity() * (wide_prior_std_ * wide_prior_std_);
+            mismatch_streak_ = 0;
+            PHt = P_ * H.Transpose();
+            S = H * PHt + R_mat;
+            if (!S.AllFinite() || !Invert2(S, S_inv, 1e-18)) {
+                anchor_t_ = t;
+                anchor_z_xy_ = z_ant_xy;
+                anchor_local_xy_ = local_xy;
+                anchor_gyaw_ = global_yaw;
+                anchor_lyaw_ = local_yaw;
+                return false;
+            }
+            d2 = innov.x * (S_inv(0, 0) * innov.x + S_inv(0, 1) * innov.y) +
+                 innov.y * (S_inv(1, 0) * innov.x + S_inv(1, 1) * innov.y);
+        } else {
+            anchor_t_ = t;
+            anchor_z_xy_ = z_ant_xy;
+            anchor_local_xy_ = local_xy;
+            anchor_gyaw_ = global_yaw;
+            anchor_lyaw_ = local_yaw;
+            return false;
+        }
+    } else if (std::isfinite(d2) && d2 <= 9.0) {
+        mismatch_streak_ = 0;
+    }
+
     if (!std::isfinite(d2) || d2 > 16.0) {
         anchor_t_ = t;
         anchor_z_xy_ = z_ant_xy;

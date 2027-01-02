@@ -71,8 +71,10 @@ class OdomGuard {
     void AccumulateImuAccelX(double dt, double lin_ax_body);
     void Update(double t, double vx, double vw, double last_gyro_z,
                 double recent_gnss_speed, bool gnss_fresh, bool imu_calm = false,
-                double slip_vw_thresh = 0.12, double long_dv_thresh = 0.38);
-    void UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx);
+                double slip_vw_thresh = 0.12, double long_dv_thresh = 0.38,
+                double acce_var = 0.12);
+    void UpdateScale(double dist_gnss_xy, double dist_odom_raw, double avg_odom_vx,
+                     double gnss_xy_std = 0.05);
 
     bool HasOdom() const { return has_odom_; }
     bool IsHealthy() const { return healthy_; }
@@ -103,6 +105,7 @@ class OdomGuard {
     double GetLastVx() const { return last_vx_; }
     double GetLastVw() const { return last_vw_; }
     double GetScale() const { return odom_scale_; }
+    double GetScaleStd() const { return std::sqrt(scale_var_); }
     int GetScaleUpdates() const { return scale_updates_; }
     double ConsumeSegmentDist() {
         const double d = seg_dist_;
@@ -148,6 +151,7 @@ class OdomGuard {
     RingBuf<VelSample, 32> vel_win_;
 
     double odom_scale_ = 1.0;
+    double scale_var_ = 0.40 * 0.40;
     int scale_updates_ = 0;
 
     double seg_dist_ = 0.0;
@@ -213,7 +217,7 @@ class GnssGuard {
 };
 
 /**
- * RTK 运动学一致性保护：静止慢漂拦截、双窗口斜坡/多径检测与长失锁平滑恢复
+ * RTK 运动学一致性保护（统一 2x2 各向异性多尺度 GLR + 白化 2D Page-CUSUM + 可选多普勒核验）
  */
 class RtkConsistencyGuard {
    public:
@@ -231,8 +235,9 @@ class RtkConsistencyGuard {
     EvalResult Evaluate(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
                         double global_yaw, double local_yaw, bool yaw_locked,
                         bool is_static, bool is_float,
-                        bool odom_fresh_healthy, int odom_scale_updates,
-                        const FilterOptions& options, bool odom_recently_slipped = false,
+                        bool odom_fresh_healthy, double odom_scale_std,
+                        double gnss_xy_std, double yaw_std_rad,
+                        const FilterOptions& options, bool odom_recently_long_slip = false,
                         bool has_gnss_vel = false, const Vec2& gnss_vel_xy = Vec2::Zero());
 
     void OnAccepted(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
@@ -242,12 +247,14 @@ class RtkConsistencyGuard {
     double GetCusumNorm() const { return std::max(cusum_vec_.Norm(), doppler_cusum_.Norm()); }
 
    private:
-    struct CleanSample {
+    struct Anchor {
         double t = 0.0;
         Vec2 gnss_xy;
         Vec2 local_xy;
-        CleanSample() = default;
-        CleanSample(double t_, const Vec2& g_, const Vec2& l_) : t(t_), gnss_xy(g_), local_xy(l_) {}
+        double cum_path = 0.0;
+        Anchor() = default;
+        Anchor(double t_, const Vec2& g_, const Vec2& l_, double c_)
+            : t(t_), gnss_xy(g_), local_xy(l_), cum_path(c_) {}
     };
 
     Vec2 RotateLocalToGlobal(const Vec2& v) const {
@@ -256,18 +263,29 @@ class RtkConsistencyGuard {
         return Vec2(c * v.x - s * v.y, s * v.x + c * v.y);
     }
 
+    static double ComputeNormalizedSigma(const Vec2& r, const Vec2& dpl, double dL, double dt,
+                                         double gnss_xy_std, double odom_scale_std, double yaw_std);
+
+    void PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, double cum_path);
+
     bool has_clean_ = false;
     bool has_psi_ = false;
     double psi_gl_ = 0.0;
     double last_clean_time_ = 0.0;
+    double last_clean_path_ = 0.0;
     Vec3 last_clean_gnss_;
     Vec3 last_clean_local_;
 
-    bool has_seen_gnss_ = false;
-    double last_seen_gnss_time_ = 0.0;
+    double cum_path_len_ = 0.0;
+    bool has_prev_local_ = false;
+    Vec2 prev_local_xy_;
+
+    bool has_seen_fixed_ = false;
+    double last_seen_fixed_time_ = 0.0;
 
     bool has_streak_ = false;
     double streak_anchor_time_ = 0.0;
+    double streak_anchor_path_ = 0.0;
     Vec2 streak_anchor_gnss_;
     Vec2 streak_anchor_local_;
     double last_raw_time_ = 0.0;
@@ -276,12 +294,9 @@ class RtkConsistencyGuard {
     int consistent_step_streak_ = 0;
 
     double smooth_recovery_until_ = -1e9;
-    RingBuf<CleanSample, 32> clean_hist_;
-    RingBuf<CleanSample, 32> slow_hist_;
+    RingBuf<Anchor, 24> anchors_;
 
-    // 静止非滚动锚点 + 2D 矢量 Page-CUSUM 超慢漂移检测 + 可选多普勒速度交叉核验
-    bool has_static_anchor_ = false;
-    Vec2 static_anchor_gnss_;
+    // 白化 2D 矢量 Page-CUSUM + 可选多普勒速度交叉核验
     Vec2 cusum_vec_;
     Vec2 pending_cusum_vec_;
     bool has_pending_cusum_ = false;
@@ -342,7 +357,7 @@ class StaticDetector {
  */
 class LeverArmCalibrator {
    public:
-    void Configure(const Vec3& init_lever, double prior_std = 0.35);
+    void Configure(const Vec3& init_lever, double wide_prior_std = 0.40);
     void ResetAnchor();
     bool Update(double t, const Vec2& z_ant_xy, const Vec2& local_xy,
                 double global_yaw, double local_yaw, double gnss_xy_std);
@@ -352,7 +367,9 @@ class LeverArmCalibrator {
 
    private:
     Vec3 lever_;
-    Mat2 P_ = Mat2::Identity() * (0.35 * 0.35);
+    Mat2 P_ = Mat2::Identity() * (0.40 * 0.40);
+    double wide_prior_std_ = 0.40;
+    int mismatch_streak_ = 0;
     int updates_ = 0;
 
     bool has_anchor_ = false;

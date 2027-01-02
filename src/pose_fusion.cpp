@@ -172,7 +172,8 @@ void PoseFusion::ProcessOdom(const OdomData& odom) {
     odom_guard_.Update(odom.t, odom.vx, odom.vw, last_unbiased_gz_,
                        gnss_guard_.GetRawSpeed(odom.t), gnss_raw_fresh,
                        static_detector_.IsImuCalm(),
-                       options_.odom_slip_vw_thresh, options_.odom_long_dv_thresh);
+                       options_.odom_slip_vw_thresh, options_.odom_long_dv_thresh,
+                       global_filter_.GetAcceVar());
     last_sensor_time_ = odom.t;
 
     if (!config_.use_odom || !odom_guard_.IsHealthy()) return;
@@ -279,10 +280,19 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
 
     const RtkConsistencyGuard::EvalResult rtk_eval = rtk_guard_.Evaluate(
         gnss.t, body_pos_pre, local_p, global_yaw, local_yaw, yaw_locked_,
-        static_detector_.IsStatic(), is_float, odom_fresh_healthy, odom_guard_.GetScaleUpdates(),
+        static_detector_.IsStatic(), is_float, odom_fresh_healthy,
+        odom_guard_.GetScaleStd(), global_filter_.GetGnssXyStd(), global_filter_.GetYawStd(),
         options_, odom_recent_long_slip, gnss.has_vel, gnss.vel_enu.Head2());
     if (!rtk_eval.accept) {
-        if (odom_recent_long_slip || !odom_fresh_healthy) lever_cal_.ResetAnchor();
+        if (is_fixed && config_.auto_calibrate_lever_arm && lever_cal_.GetUpdates() < 6 &&
+            yaw_locked_ && odom_fresh_healthy && odom_guard_.GetScaleStd() < 0.12 &&
+            !odom_recent_long_slip && global_filter_.GetGnssXyStd() < 0.08 &&
+            rtk_guard_.GetCusumNorm() < 0.25) {
+            lever_cal_.Update(gnss.t, z_ant.Head2(), local_p.Head2(), global_yaw, local_yaw,
+                              global_filter_.GetGnssXyStd());
+        } else if (odom_recent_long_slip || !odom_fresh_healthy) {
+            lever_cal_.ResetAnchor();
+        }
         return;
     }
 
@@ -339,7 +349,8 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
                 !odom_guard_.RecentlyLongSlipped(gnss.t, 3.0) &&
                 !rtk_guard_.IsSlowDriftActive() &&
                 rtk_guard_.GetCusumNorm() < 0.5 * options_.rtk_cusum_thresh) {
-                odom_guard_.UpdateScale(seg_dist, seg_odom_dist, seg_mean_ovx);
+                odom_guard_.UpdateScale(seg_dist, seg_odom_dist, seg_mean_ovx,
+                                        global_filter_.GetGnssXyStd());
             }
 
             double use_heading = rtk_heading;
@@ -395,7 +406,7 @@ void PoseFusion::ProcessGnss(const GnssData& gnss) {
         rtk_guard_.OnAccepted(gnss.t, body_pos, local_p, post_yaw, local_yaw, yaw_locked_, rtk_eval.is_clean);
 
         if (config_.auto_calibrate_lever_arm && yaw_locked_ && odom_fresh_healthy &&
-            odom_guard_.GetScaleUpdates() >= 3 && !odom_recent_long_slip &&
+            odom_guard_.GetScaleStd() < 0.12 && !odom_recent_long_slip &&
             global_filter_.GetGnssXyStd() < 0.08 &&
             (rtk_eval.is_clean || lever_cal_.GetUpdates() < 5)) {
             lever_cal_.Update(gnss.t, z_ant.Head2(), local_p.Head2(), post_yaw, local_yaw,

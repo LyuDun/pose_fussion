@@ -189,7 +189,9 @@ struct FilterOptions {
     double rtk_static_drift_thresh = 0.12;
     double rtk_recovery_blend_sec = 4.0;
     double rtk_max_step_pos = 0.25;
-    double rtk_cusum_thresh = 0.35;       // m (2D 矢量 Page-CUSUM 超慢漂移告警阈值)
+    double rtk_glr_soft_sigma = 3.2;      // 无量纲各向异性 GLR 软降权阈值 (sigma)
+    double rtk_glr_reject_sigma = 4.0;    // 无量纲各向异性 GLR 硬拒收阈值 (sigma)
+    double rtk_cusum_thresh = 0.35;       // m (2D 矢量 Page-CUSUM 超慢漂移基准阈值，按 GNSS 精度自适应缩放)
     double rtk_cusum_k_time = 0.003;      // m/s (时间松弛项)
     double rtk_cusum_k_dist = 0.010;      // 无量纲 (距离松弛项)
     double rtk_cusum_tau_sec = 120.0;     // s (指数遗忘时间常数)
