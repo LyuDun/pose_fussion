@@ -8,6 +8,7 @@ Suite C3: Full --no-mag cold start across 8 datasets
 Suite C4: Dynamic moving cold-start (0s standstill!) + injected gyro bias
 """
 
+import csv
 import math
 import os
 import re
@@ -480,6 +481,47 @@ def main():
             eff_skip = find_post_lock_row(ip, 1.5, after_time=imu[0][1] + skip_s)
         summarize(label, out, None, eval_gnss_metrics(ip, out, lever_arm=lever, skip_rows_before=eff_skip), diag)
 
+    print("\n================ SUITE H: 17 REAL FIELD MOWER LOGS (13 RTK + 4 ODOM) ================")
+    field_rtk_dop_rmses = []
+    field_rtk_nodop_rmses = []
+    field_odom_stats = []
+    manifest_path = os.path.join(DATA_DIR, "manifest.csv")
+    if os.path.exists(manifest_path):
+        with open(manifest_path, "r") as mf:
+            manifest_rows = list(csv.DictReader(mf))
+        for row in [r for r in manifest_rows if r["category"] == "field_mower_rtk"]:
+            ip = os.path.join(DATA_DIR, row["path"])
+            stem = os.path.splitext(os.path.basename(row["path"]))[0]
+            lever = np.array([float(row["lever_arm_x"]), float(row["lever_arm_y"]), float(row["lever_arm_z"])])
+            largs = ["--lever-arm", row["lever_arm_x"], row["lever_arm_y"], row["lever_arm_z"]]
+            post_row = find_post_lock_row(ip, 0.75)
+            for tag, extra, bucket in [
+                ("dop", largs, field_rtk_dop_rmses),
+                ("nodop", largs + ["--no-gnss-vel"], field_rtk_nodop_rmses),
+            ]:
+                op, _, diag = run_case(ip, f"H_{stem}_{tag}.csv", extra_args=extra)
+                out = load_output(op)
+                gm = eval_gnss_metrics(ip, out, lever_arm=lever, skip_rows_before=post_row)
+                dxy, dz = eval_max_step_jump(out)
+                if gm is not None:
+                    bucket.append((stem, gm[0][2]))
+                summarize(f"{stem} [{tag}]", out, None, gm, f"jmp={dxy:.3f}/{dz:.3f} | {diag}")
+        for row in [r for r in manifest_rows if r["category"] == "field_mower_odom"]:
+            ip = os.path.join(DATA_DIR, row["path"])
+            stem = os.path.splitext(os.path.basename(row["path"]))[0]
+            largs = ["--lever-arm", row["lever_arm_x"], row["lever_arm_y"], row["lever_arm_z"]]
+            op, lop, diag = run_case(ip, f"H_odom_{stem}.csv", extra_args=largs, local_out_name=f"H_odom_{stem}.local.csv")
+            out = load_output(op)
+            dxy, dz = eval_max_step_jump(out)
+            _, _, odom_s, _, _ = parse_clean(ip)
+            ot = np.array([o[1] for o in odom_s])
+            ovx = np.array([o[2] for o in odom_s])
+            raw_path = float(np.sum(np.abs(ovx[:-1]) * np.clip(np.diff(ot), 0, 0.5)))
+            fused_path = float(np.sum(np.hypot(np.diff(out[:, 0]), np.diff(out[:, 1]))))
+            ratio = fused_path / max(1e-3, raw_path)
+            field_odom_stats.append((stem, dxy, dz, ratio))
+            print(f"{stem:28s} | fin={int(np.all(np.isfinite(out)))} | jmp={dxy:.3f}/{dz:.3f} | path={raw_path:.1f}/{fused_path:.1f}m (ratio={ratio:.3f}) | {diag.replace('diag ', '')}")
+
     print("\n================ SUITE G: P0 FIELD REGRESSION GUARDS ================")
     guards_failed = 0
 
@@ -539,6 +581,22 @@ def main():
         tag = "PASS" if ok else "FAIL"
         max_str = f"max={we[3]:.3f}m (<{max_lim:.2f})" if max_lim is not None else f"max={we[3]:.3f}m"
         print(f"[{tag}] {('C2b ' + lbl):34s} | med={we[0]:.3f}m (<{med_lim:.2f}) | {max_str}")
+
+    for tag, bucket in [("dop", field_rtk_dop_rmses), ("nodop", field_rtk_nodop_rmses)]:
+        if bucket:
+            mean_rmse = float(np.mean([x[1] for x in bucket]))
+            worst = max(bucket, key=lambda x: x[1])
+            ok = (mean_rmse < 0.06) and (worst[1] < 0.15)
+            if not ok:
+                guards_failed += 1
+            tstr = "PASS" if ok else "FAIL"
+            print(f"[{tstr}] {('Suite H field RTK (' + tag + ')'):34s} | mean={mean_rmse:.3f}m (<0.06) | max={worst[1]:.3f}m ({worst[0]}, <0.15)")
+    for stem, dxy, dz, ratio in field_odom_stats:
+        ok = (dxy < 0.12) and (dz < 0.12) and (0.85 <= ratio <= 1.15)
+        if not ok:
+            guards_failed += 1
+        tstr = "PASS" if ok else "FAIL"
+        print(f"[{tstr}] {('Suite H odom ' + stem):34s} | jmp={dxy:.3f}/{dz:.3f}m (<0.12) | ratio={ratio:.3f} ([0.85,1.15])")
 
     if guards_failed > 0:
         print(f"SUITE G FAILED: {guards_failed} guard(s) violated")

@@ -64,6 +64,13 @@ class RIEKF {
     const Vec3& GetPos() const { return p_; }
     const Vec3& GetVel() const { return v_; }
     const Vec3& GetBg() const { return bg_; }
+    void BlendGyroBias(const Vec3& target_bg, double alpha) {
+        if (!target_bg.AllFinite()) return;
+        const double a = Clamp(alpha, 0.0, 1.0);
+        bg_.x = Clamp(bg_.x + a * (target_bg.x - bg_.x), -0.5, 0.5);
+        bg_.y = Clamp(bg_.y + a * (target_bg.y - bg_.y), -0.5, 0.5);
+        bg_.z = Clamp(bg_.z + a * (target_bg.z - bg_.z), -0.5, 0.5);
+    }
     const Vec3& GetBa() const { return ba_; }
     const Vec3& GetGravity() const { return g_; }
     const Vec3& GetLastGyroUnbiased() const { return last_gyro_unbiased_; }

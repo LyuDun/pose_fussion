@@ -241,7 +241,7 @@ void RIEKF::Init(const FilterOptions& options, const Vec3& init_bg, const Vec3& 
     cov_.AddDiagBlock3(3, 3, 0.01);
     cov_.AddDiagBlock3(6, 6, 0.01);
     cov_.AddDiagBlock3(9, 9, options_.init_bg_std * options_.init_bg_std);
-    cov_.AddDiagBlock3(12, 12, 0.05 * 0.05);
+    cov_.AddDiagBlock3(12, 12, 0.15 * 0.15);
 
     first_gnss_ = true;
     time_inited_ = false;
@@ -272,19 +272,31 @@ bool RIEKF::Predict(const ImuData& imu, double odom_lin_accel_x) {
         } else {
             est_imu_dt_ = 0.98 * est_imu_dt_ + 0.02 * dt;
         }
-        options_.max_imu_dt = Clamp(10.0 * est_imu_dt_, 0.25, 1.0);
+        options_.max_imu_dt = Clamp(10.0 * est_imu_dt_, 0.50, 1.0);
     }
 
     if (dt > options_.max_imu_dt) {
+        if (dt < 1.0) {
+            p_ += v_ * dt;
+        } else {
+            v_.SetZero();
+        }
         current_time_ = imu.t;
-        cov_.AddDiagBlock3(0, 0, 0.01);
-        cov_.AddDiagBlock3(3, 3, 0.05);
-        cov_.AddDiagBlock3(6, 6, 0.10);
+        const double rp_inf = std::min(0.25, 0.02 * dt);
+        const double yaw_inf = std::min(1.5, 0.08 * dt);
+        cov_(0, 0) += rp_inf;
+        cov_(1, 1) += rp_inf;
+        cov_(2, 2) += yaw_inf;
+        cov_.AddDiagBlock3(3, 3, std::min(1.0, 0.10 * dt));
+        cov_.AddDiagBlock3(6, 6, std::min(10.0, 0.25 * dt));
+        SanitizeCovariance();
+        has_prev_imu_step_ = false;
         return false;
     }
 
     const Vec3 omega = imu.gyro - bg_;
     const Vec3 acce_b = imu.acce - ba_;
+    const Vec3 prev_omega = last_gyro_unbiased_;
     last_gyro_unbiased_ = omega;
 
     // 饱和 / 剧烈机械冲击检测（冻结加计零偏学习并临时膨胀过程噪声）
@@ -305,8 +317,9 @@ bool RIEKF::Predict(const ImuData& imu, double odom_lin_accel_x) {
 
     // 二阶圆锥误差 (Coning) 与划桨误差 (Sculling) 补偿积分（饱和/冲击时抑制虚假过载积分）
     Vec3 acce_eff = acce_b;
-    if (is_clip) {
-        // 加速度计量程饱和时禁止积分虚假过载，保持等速滑行由轮速/GNSS锚定
+    const bool is_gap_alias = (!is_clip && dt > 0.20);
+    if (is_clip || is_gap_alias) {
+        // 加速度计量程饱和或超 200ms 丢包混叠时禁止积分单点虚假过载，保留陀螺积分并以等速滑行由轮速/GNSS锚定
         acce_eff = -(R_old.Inverse() * g_);
     } else if (is_shock) {
         const Vec3 a_lin = R_old * acce_b + g_;
@@ -315,7 +328,8 @@ bool RIEKF::Predict(const ImuData& imu, double odom_lin_accel_x) {
             acce_eff = R_old.Inverse() * (a_lin * (25.0 / a_lin_n) - g_);
         }
     }
-    const Vec3 dtheta = omega * dt;
+    const Vec3 omega_eff = (is_gap_alias && has_prev_imu_step_) ? ((prev_omega + omega) * 0.5) : omega;
+    const Vec3 dtheta = omega_eff * dt;
     const Vec3 dv_b = acce_eff * dt;
     SO3 new_R;
     Vec3 new_v;
@@ -356,13 +370,26 @@ bool RIEKF::Predict(const ImuData& imu, double odom_lin_accel_x) {
 
     // 合并过程噪声: Phi*(P + Qc*dt)*Phi^T（仅一次稀疏夹心乘法，且无 ||p||^2 噪声泄漏）
     const double shock_scale = is_shock ? 4.0 : 1.0;
+    const double a_excess = std::fabs(acce_eff.Norm() - g_.Norm());
+    const double a_lin_excess = std::max(0.0, (R_old * acce_eff + g_).Norm() - 2.0);
+    const double rate_vib = (dt > 0.05) ? std::sqrt(dt / 0.04) : 1.0;
+    double eff_acce_std = std::max(options_.acce_var * rate_vib,
+                                   0.35 * std::max(a_excess, a_lin_excess));
+    if (is_gap_alias) {
+        eff_acce_std = std::max(eff_acce_std, 1.5);
+    }
     const double sg2_dt = options_.gyro_var * options_.gyro_var * dt * shock_scale;
-    const double sa2_dt = options_.acce_var * options_.acce_var * dt * shock_scale;
+    const double sa2_dt = eff_acce_std * eff_acce_std * dt * shock_scale;
     const double sbg2_dt = options_.bias_gyro_var * options_.bias_gyro_var * dt;
     const double sba2_dt = options_.bias_acce_var * options_.bias_acce_var * dt;
 
     Mat15 M = cov_;
     M.AddDiagBlock3(0, 0, sg2_dt);
+    if (is_gap_alias) {
+        const double dgz = has_prev_imu_step_ ? std::fabs(omega.z - prev_omega.z) : std::fabs(omega.z);
+        const double gap_yaw_std = Clamp(0.5 * dgz * dt + 0.15 * dt, 0.05, 0.35);
+        M(2, 2) += gap_yaw_std * gap_yaw_std;
+    }
     const Mat3 Q03 = V_hat * -sg2_dt;
     const Mat3 Q33 = (V_hat * V_hat.Transpose()) * sg2_dt;
     for (int r = 0; r < 3; ++r) {
@@ -501,8 +528,9 @@ bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
     const double ns = std::max(1.0, extra_noise_scale);
     const double ns2 = ns * ns;
     Mat3 R_mat;
+    const double lat_ns = std::min(ns, 2.5);
     R_mat(0, 0) = r_odom_vx_ * ns2;
-    R_mat(1, 1) = options_.odom_lat_noise * options_.odom_lat_noise * ns2;
+    R_mat(1, 1) = options_.odom_lat_noise * options_.odom_lat_noise * (lat_ns * lat_ns);
     R_mat(2, 2) = options_.odom_vert_noise * options_.odom_vert_noise;
 
     Mat<3, 1> innov;
@@ -514,14 +542,13 @@ bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
     Mat3 S_inv;
     if (!S.AllFinite() || !Invert3(S, S_inv, 1e-18)) return false;
 
+    (void)allow_hard_reject;
     const double d2 = (innov.Transpose() * (S_inv * innov))(0, 0);
     if (!std::isfinite(d2)) return false;
-    if (allow_hard_reject && d2 > 4.0 * options_.odom_chi2_thresh) return false;
 
     bool huber_scaled = false;
     if (d2 > options_.odom_chi2_thresh) {
-        const double ratio = d2 / options_.odom_chi2_thresh;
-        R_mat *= allow_hard_reject ? ratio : std::min(ratio, 25.0);
+        R_mat *= std::min(d2 / options_.odom_chi2_thresh, 25.0);
         huber_scaled = true;
     }
 
@@ -768,7 +795,7 @@ bool RIEKF::ObserveGnssVel(const Vec3& vel_enu, const Vec3& lever_arm, bool is_f
     if (!ApplyUpdate<3>(H, innov, R_mat, &post_cov_diag)) return false;
 
     if (options_.enable_adaptive_noise && allow_adapt && !huber_scaled && !is_float &&
-        !use_custom_std && extra_noise_scale <= 1.05) {
+        !use_custom_std && extra_noise_scale <= 1.05 && vel_enu.Head2().Norm() > 0.15) {
         const Vec3 post_v_ant = v_ + R_ * last_gyro_unbiased_.Cross(lever_arm);
         const Vec3 pr = vel_enu - post_v_ant;
         const double resid_xy = std::sqrt(0.5 * (pr.x * pr.x + pr.y * pr.y));

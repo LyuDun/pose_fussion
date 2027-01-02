@@ -157,8 +157,8 @@ struct FilterOptions {
 
     // 里程计与 NHC
     double odom_var = 0.10;
-    double odom_lat_noise = 0.05;
-    double odom_vert_noise = 0.05;
+    double odom_lat_noise = 0.03;
+    double odom_vert_noise = 0.03;
     double odom_chi2_thresh = 16.0;
     double odom_slip_vw_thresh = 0.12;
     double odom_long_dv_thresh = 0.38;     // m/s (0.25~0.5s IMU-Odom 纵向速度增量失配阈值)
@@ -172,7 +172,7 @@ struct FilterOptions {
     double gnss_float_pos_noise = 0.80;
     double gnss_float_height_noise = 1.50;
     double gnss_vel_noise = 0.15;
-    double gnss_vel_std_min = 0.04;
+    double gnss_vel_std_min = 0.12;
     double gnss_vel_std_max = 1.00;
     double imu_clip_acce_thresh = 75.0;
     double imu_shock_da_thresh = 12.0;
@@ -184,7 +184,7 @@ struct FilterOptions {
     // 重力倾角观测
     bool enable_gravity_update = true;
     double gravity_obs_noise = 0.08;
-    double gravity_max_acc_err = 0.8;
+    double gravity_max_acc_err = 1.5;
     double gravity_max_gyro = 0.5;
 
     // 磁力计三层无量纲抗干扰

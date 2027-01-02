@@ -178,6 +178,7 @@ void OdomGuard::Reset() {
     long_slip_until_ = -1e9;
     long_dv_streak_ = 0;
     stall_spin_count_ = 0;
+    stall_spin_dur_ = 0.0;
     stalled_spin_ = false;
     vel_win_.clear();
     odom_scale_ = 1.0;
@@ -197,6 +198,9 @@ void OdomGuard::AccumulateImuAccelX(double dt, double lin_ax_body) {
 void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
                        double recent_gnss_speed, bool gnss_fresh, bool imu_calm,
                        double slip_vw_thresh, double long_dv_thresh, double acce_var) {
+    const double dt_odom = (has_odom_ && t > last_time_ && (t - last_time_) < 0.5)
+                               ? (t - last_time_)
+                               : 0.04;
     if (std::fabs(vx) < 0.005 && std::fabs(vw) < 0.005) {
         if (imu_calm && std::fabs(last_gyro_z) < 0.05) {
             zero_fault_count_ = 0;
@@ -216,9 +220,20 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
 
     // 1) 旋转打滑检测：轮速偏航角速度 vs 陀螺仪 Z 轴
     const double vw_err = std::fabs(vw - last_gyro_z);
-    if (healthy_ && vw_err > slip_vw_thresh) {
+    const double eff_vw_th = std::max(slip_vw_thresh,
+                                      0.25 * std::max(std::fabs(vw), std::fabs(last_gyro_z)));
+    if (healthy_ && vw_err > eff_vw_th) {
         last_slip_time_ = t;
-        rot_slip_scale_ = Clamp(3.0 + 15.0 * (vw_err - slip_vw_thresh), 3.0, 20.0);
+        if (vw_err > 1.20 || (vw_err > 0.80 && std::fabs(last_gyro_z) < 0.15) ||
+            (vw_err > 0.35 && std::fabs(last_gyro_z) < 0.10 && std::fabs(vx) > 0.15 &&
+             gnss_fresh && recent_gnss_speed < 0.15)) {
+            last_long_slip_time_ = t;
+        }
+        if (std::fabs(vx) < 0.06) {
+            rot_slip_scale_ = 1.0;
+        } else {
+            rot_slip_scale_ = Clamp(1.5 + 5.0 * (vw_err - eff_vw_th), 1.5, 20.0);
+        }
     } else {
         rot_slip_scale_ = 1.0;
     }
@@ -244,7 +259,9 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
         const double sigma_dv = std::sqrt(acce_var * acce_var * dt_w + 0.08 * 0.08 +
                                           std::pow(0.15 * GetScaleStd() * std::fabs(dv_odom), 2));
         const double eff_dv_th = std::max(long_dv_thresh, 3.5 * sigma_dv);
-        if (dv_err > eff_dv_th) {
+        const bool imu_matches_maneuver = (dv_odom * dv_imu > 0.0) &&
+                                          (std::fabs(dv_imu) >= 0.7 * std::fabs(dv_odom));
+        if (std::fabs(dv_odom) > 0.18 && dv_err > eff_dv_th && !imu_matches_maneuver) {
             ++long_dv_streak_;
             if (long_dv_streak_ >= 2) {
                 long_slip_until_ = std::max(long_slip_until_, t + 1.5);
@@ -261,9 +278,11 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
     // 3) 持续顶死/湿滑草地纵向空转检测（结合 GNSS 真实地速，防止打滑轮速反杀真 RTK）
     const double abs_v_odom = std::fabs(odom_scale_ * vx);
     if (healthy_ && gnss_fresh && abs_v_odom > 0.20) {
-        if (recent_gnss_speed < 0.45 * abs_v_odom && (abs_v_odom - recent_gnss_speed) > 0.30) {
+        if (recent_gnss_speed < 0.35 * abs_v_odom && (abs_v_odom - recent_gnss_speed) > 0.30) {
             if (stall_spin_count_ < 100) ++stall_spin_count_;
-            if (stall_spin_count_ >= 12) {
+            stall_spin_dur_ = std::min(5.0, stall_spin_dur_ + dt_odom);
+            const double req_stall_dur = (recent_gnss_speed < 0.12) ? 0.70 : 1.05;
+            if (stall_spin_dur_ >= req_stall_dur) {
                 stalled_spin_ = true;
                 long_slip_until_ = std::max(long_slip_until_, t + 2.0);
                 last_slip_time_ = t;
@@ -272,10 +291,12 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
             }
         } else if (recent_gnss_speed >= 0.60 * abs_v_odom) {
             stall_spin_count_ = 0;
+            stall_spin_dur_ = 0.0;
             stalled_spin_ = false;
         }
     } else if (abs_v_odom < 0.12 || !gnss_fresh) {
         stall_spin_count_ = 0;
+        stall_spin_dur_ = 0.0;
         stalled_spin_ = false;
     }
 
@@ -328,6 +349,7 @@ void GnssGuard::Reset() {
     recent_speed_ = 0.0;
     observed_max_speed_ = 0.5;
     has_raw_fix_ = false;
+    raw_speed_valid_ = false;
     last_raw_fix_time_ = 0.0;
     raw_speed_ = 0.0;
     raw_speed_win_.clear();
@@ -342,17 +364,19 @@ void GnssGuard::UpdateRawFixSpeed(double t, const Vec3& body_pos, double max_rob
     if (has_raw_fix_ && (t < last_raw_fix_time_ - 0.5 || (t - last_raw_fix_time_) > 5.0)) {
         raw_speed_win_.clear();
         raw_speed_ = 0.0;
+        raw_speed_valid_ = false;
     }
     const Vec2 xy = body_pos.Head2();
     raw_speed_win_.push_back(RawPosSample(t, xy));
-    while (raw_speed_win_.size() > 2 && (t - raw_speed_win_.front().t) > 1.5) {
+    while (raw_speed_win_.size() > 2 && (t - raw_speed_win_.front().t) > 1.0) {
         raw_speed_win_.pop_front();
     }
     const double dt_w = t - raw_speed_win_.front().t;
-    if (raw_speed_win_.size() >= 2 && dt_w >= 0.6) {
+    if (raw_speed_win_.size() >= 2 && dt_w >= 0.45) {
         const double spd = (xy - raw_speed_win_.front().xy).Norm() / dt_w;
         if (std::isfinite(spd) && spd <= max_robot_speed * 1.2) {
-            raw_speed_ = has_raw_fix_ ? (0.5 * raw_speed_ + 0.5 * spd) : spd;
+            raw_speed_ = raw_speed_valid_ ? (0.4 * raw_speed_ + 0.6 * spd) : spd;
+            raw_speed_valid_ = true;
         }
     }
     last_raw_fix_time_ = t;
@@ -461,6 +485,7 @@ void RtkConsistencyGuard::Reset() {
     psi_gl_ = 0.0;
     last_clean_time_ = 0.0;
     last_clean_path_ = 0.0;
+    last_clean_local_yaw_ = 0.0;
     last_clean_gnss_.SetZero();
     last_clean_local_.SetZero();
     last_clean_global_p_ = Vec2::Zero();
@@ -493,20 +518,31 @@ void RtkConsistencyGuard::Reset() {
     doppler_cusum_ = Vec2::Zero();
 }
 
+void RtkConsistencyGuard::OnImuTurnGap() {
+    anchors_.clear();
+    has_clean_ = false;
+    has_psi_ = false;
+    has_streak_ = false;
+    consistent_step_streak_ = 0;
+}
+
 double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dpl, double dL, double dt,
                                                    double gnss_xy_std, double odom_scale_std,
-                                                   double yaw_std) {
+                                                   double yaw_std, double net_dyaw) {
     const double eff_sg = std::max(0.03, gnss_xy_std);
     const double v_bar = (dt > 0.05) ? std::min(5.0, dL / dt) : 0.0;
     const double sync_std = 0.08 * v_bar;  // 时间同步抖动噪声：静止为 0，运动时随速度线性增长
     const double D = dpl.Norm();
-    const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.15) + 0.0015 * std::sqrt(std::max(0.0, dt));
+    const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.25) + 0.0015 * std::sqrt(std::max(0.0, dt));
     const double loop_excess = std::max(0.0, dL - D);  // 往复折返路径中起止弦长抵消的航向/滑移耦合残余
+    const double rot_chord = 2.0 * std::fabs(std::sin(0.5 * net_dyaw));
+    const double rot_lev_std = 0.04 * rot_chord;  // 精确 SO(2) 旋转残余杆臂位置误差上界
     const double v_iso = 2.0 * eff_sg * eff_sg +
                          0.065 * 0.065 * dL +
                          (0.015 * dL) * (0.015 * dL) +
                          (0.022 * loop_excess) * (0.022 * loop_excess) +
                          (0.5 * eff_yaw_std * loop_excess) * (0.5 * eff_yaw_std * loop_excess) +
+                         rot_lev_std * rot_lev_std +
                          0.004 * 0.004 * dt +
                          sync_std * sync_std +
                          0.035 * 0.035;
@@ -524,9 +560,9 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
 }
 
 void RtkConsistencyGuard::PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy,
-                                     const Vec2& gp_xy, double cum_path) {
+                                     const Vec2& gp_xy, double cum_path, double local_yaw) {
     if (!anchors_.empty() && (t - anchors_.back().t) < 1.0) return;
-    anchors_.push_back(Anchor(t, g_xy, l_xy, gp_xy, cum_path));
+    anchors_.push_back(Anchor(t, g_xy, l_xy, gp_xy, cum_path, local_yaw));
     if (anchors_.size() <= 20) return;
 
     // 零堆分配对数稀疏化：静止锚点保留至 240s，运动锚点限制在 60s / 40m 以内
@@ -588,11 +624,12 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         if (yaw_locked) psi_gl_ = WrapToPi(global_yaw - local_yaw);
         last_clean_time_ = t;
         last_clean_path_ = cum_path_len_;
+        last_clean_local_yaw_ = local_yaw;
         last_clean_gnss_ = gnss_body_pos;
         last_clean_local_ = local_p;
         last_clean_global_p_ = curr_global_p_xy;
         anchors_.clear();
-        anchors_.push_back(Anchor(t, g_xy, l_xy, curr_global_p_xy, cum_path_len_));
+        anchors_.push_back(Anchor(t, g_xy, l_xy, curr_global_p_xy, cum_path_len_, local_yaw));
         cusum_vec_ = Vec2::Zero();
         pending_cusum_vec_ = Vec2::Zero();
         has_pending_cusum_ = false;
@@ -604,7 +641,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         consistent_step_streak_ = 0;
 
         res.accept = true;
-        res.allow_heading = false;
+        res.allow_heading = (yaw_std_rad > 0.15);
         res.allow_adapt = false;
         res.is_clean = false;
         res.max_pos_step = options.rtk_max_step_pos;
@@ -640,8 +677,8 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
 
     const double eff_sg = std::max(0.03, gnss_xy_std);
 
-    // 可选：GNSS 多普勒速度 vs 位置差分 CUSUM（无轮速计亦有效；阈值按 GNSS 精度自适应缩放）
-    if (has_gnss_vel && gnss_vel_xy.AllFinite()) {
+    // 可选：GNSS 多普勒速度 vs 位置差分 CUSUM（无轮速计模式启用，避免与低频轮速计冲突）
+    if (!odom_fresh_healthy && has_gnss_vel && gnss_vel_xy.AllFinite()) {
         if (has_doppler_prev_) {
             const double dt_d = t - last_doppler_t_;
             if (dt_d > 0.05 && dt_d < 30.0) {
@@ -697,6 +734,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
 
     const Vec2 dp_gnss = g_xy - last_clean_gnss_.Head2();
     const double dL_clean = std::max(0.0, cum_path_len_ - last_clean_path_);
+    const double d_yaw_clean = std::fabs(WrapToPi(local_yaw - last_clean_local_yaw_));
     const Vec2 dp_loc_g = can_rotate ? RotateLocalToGlobal(l_xy - last_clean_local_.Head2()) : Vec2::Zero();
     const Vec2 offset_vec = dp_gnss - dp_loc_g;
 
@@ -705,38 +743,39 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     double z_glr = 0.0;
     if (can_rotate) {
         z_glr = ComputeNormalizedSigma(offset_vec, dp_loc_g, dL_clean, dt_clean,
-                                       eff_sg, eff_scale_std, yaw_std_rad);
+                                       eff_sg, eff_scale_std, yaw_std_rad, d_yaw_clean);
     } else if (is_static && dL_clean < 0.05) {
         z_glr = ComputeNormalizedSigma(dp_gnss, Vec2::Zero(), dL_clean, dt_clean,
-                                       eff_sg, eff_scale_std, yaw_std_rad);
+                                       eff_sg, eff_scale_std, yaw_std_rad, d_yaw_clean);
     } else if (!is_static) {
         const double d_loc_raw = (l_xy - last_clean_local_.Head2()).Norm();
         const Vec2 r_lb(std::fabs(dp_gnss.Norm() - d_loc_raw), 0.0);
         const Vec2 dpl_lb(d_loc_raw, 0.0);
         z_glr = ComputeNormalizedSigma(r_lb, dpl_lb, dL_clean, dt_clean,
-                                       eff_sg, eff_scale_std, yaw_std_rad);
+                                       eff_sg, eff_scale_std, yaw_std_rad, d_yaw_clean);
     }
     for (int i = 0; i < anchors_.size(); ++i) {
         const Anchor& a = anchors_[i];
         const double dt_a = t - a.t;
         if (dt_a < 0.15 || dt_a > 240.0) continue;
         const double dL_a = std::max(0.0, cum_path_len_ - a.cum_path);
+        const double d_yaw_a = std::fabs(WrapToPi(local_yaw - a.local_yaw));
         if (dL_a >= 0.10 && (dt_a > 45.0 || dL_a > 35.0)) continue;
         const Vec2 dpg_a = g_xy - a.gnss_xy;
         double z_a = 0.0;
         if (can_rotate) {
             const Vec2 dpl_a = RotateLocalToGlobal(l_xy - a.local_xy);
             z_a = ComputeNormalizedSigma(dpg_a - dpl_a, dpl_a, dL_a, dt_a,
-                                         eff_sg, eff_scale_std, yaw_std_rad);
+                                         eff_sg, eff_scale_std, yaw_std_rad, d_yaw_a);
         } else if (is_static && dL_a < 0.05) {
             z_a = ComputeNormalizedSigma(dpg_a, Vec2::Zero(), dL_a, dt_a,
-                                         eff_sg, eff_scale_std, yaw_std_rad);
+                                         eff_sg, eff_scale_std, yaw_std_rad, d_yaw_a);
         } else if (!is_static) {
             const double d_loc_a = (l_xy - a.local_xy).Norm();
             const Vec2 r_lb(std::fabs(dpg_a.Norm() - d_loc_a), 0.0);
             const Vec2 dpl_lb(d_loc_a, 0.0);
             z_a = ComputeNormalizedSigma(r_lb, dpl_lb, dL_a, dt_a,
-                                         eff_sg, eff_scale_std, yaw_std_rad);
+                                         eff_sg, eff_scale_std, yaw_std_rad, d_yaw_a);
         }
         if (z_a > z_glr) z_glr = z_a;
     }
@@ -753,11 +792,18 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             double dist_allow = options.rtk_cusum_k_dist * dL_clean;
             if (nrm > 1e-6 && dL_clean > 1e-6) {
                 const double inv_n = 1.0 / nrm;
-                const double d_par = std::fabs(dp_loc_g.x * cusum_cand.x + dp_loc_g.y * cusum_cand.y) * inv_n;
+                const double signed_par = (dp_loc_g.x * cusum_cand.x + dp_loc_g.y * cusum_cand.y) * inv_n;
+                const double d_par = std::fabs(signed_par);
                 const double d_perp = std::sqrt(std::max(0.0, dL_clean * dL_clean - d_par * d_par));
-                dist_allow = std::hypot(options.rtk_cusum_k_dist * d_par, 0.012 * d_perp);
+                const double k_par = (signed_par < 0.0 && d_perp < 0.35 * dL_clean)
+                                         ? std::max(options.rtk_cusum_k_dist, 0.065)
+                                         : options.rtk_cusum_k_dist;
+                dist_allow = std::hypot(k_par * d_par, 0.012 * d_perp);
             }
-            const double allow = options.rtk_cusum_k_time * dt_clean + dist_allow;
+            const double rot_allow = (dL_clean < 0.35 && d_yaw_clean > 0.06)
+                                         ? (0.04 * std::min(d_yaw_clean, 1.5))
+                                         : 0.0;
+            const double allow = options.rtk_cusum_k_time * dt_clean + dist_allow + rot_allow;
             if (nrm <= allow) {
                 cusum_cand = Vec2::Zero();
             } else {
@@ -801,8 +847,9 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             if (is_static && dL_a >= 0.05) continue;
             const Vec2 dpg_a = g_xy - a.gnss_xy;
             const Vec2 dpl_a = RotateLocalToGlobal(l_xy - a.local_xy);
+            const double d_yaw_a = std::fabs(WrapToPi(local_yaw - a.local_yaw));
             const double z_a = ComputeNormalizedSigma(dpg_a - dpl_a, dpl_a, dL_a, age,
-                                                      eff_sg, eff_scale_std, yaw_std_rad);
+                                                      eff_sg, eff_scale_std, yaw_std_rad, d_yaw_a);
             if (z_a >= options.rtk_glr_soft_sigma && z_a > best_score) {
                 best_score = z_a;
                 best_idx = i;
@@ -839,16 +886,17 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             streak_anchor_local_ = l_xy;
             consistent_step_streak_ = 1;
         } else {
+            const double rec_yaw_std = std::max(yaw_std_rad, 0.06 + 0.008 * std::sqrt(std::max(0.0, dt_clean)));
             const Vec2 dpl_step = can_rotate ? RotateLocalToGlobal(l_xy - last_raw_local_) : Vec2::Zero();
             const Vec2 step_vec = (g_xy - last_raw_gnss_) - dpl_step;
             const double z_step = ComputeNormalizedSigma(step_vec, dpl_step, dpl_step.Norm(), dt_raw,
-                                                         eff_sg, odom_scale_std, yaw_std_rad);
+                                                         eff_sg, odom_scale_std, rec_yaw_std);
             const Vec2 dpl_streak = can_rotate ? RotateLocalToGlobal(l_xy - streak_anchor_local_) : Vec2::Zero();
             const Vec2 streak_err_vec = (g_xy - streak_anchor_gnss_) - dpl_streak;
             const double dL_streak = std::max(0.0, cum_path_len_ - streak_anchor_path_);
             const double z_cum = ComputeNormalizedSigma(streak_err_vec, dpl_streak, dL_streak,
                                                         t - streak_anchor_time_,
-                                                        eff_sg, odom_scale_std, yaw_std_rad);
+                                                        eff_sg, odom_scale_std, rec_yaw_std);
             const double off_norm = offset_vec.Norm();
             const double drift_proj = (off_norm > 0.05)
                                           ? ((streak_err_vec.x * offset_vec.x + streak_err_vec.y * offset_vec.y) / off_norm)
@@ -890,11 +938,12 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             smooth_recovery_until_ = t + options.rtk_recovery_blend_sec;
             last_clean_time_ = t;
             last_clean_path_ = cum_path_len_;
+            last_clean_local_yaw_ = local_yaw;
             last_clean_gnss_ = gnss_body_pos;
             last_clean_local_ = local_p;
             last_clean_global_p_ = curr_global_p_xy;
             anchors_.clear();
-            anchors_.push_back(Anchor(t, g_xy, l_xy, curr_global_p_xy, cum_path_len_));
+            anchors_.push_back(Anchor(t, g_xy, l_xy, curr_global_p_xy, cum_path_len_, local_yaw));
             cusum_vec_ = Vec2::Zero();
             pending_cusum_vec_ = Vec2::Zero();
             has_pending_cusum_ = false;
@@ -943,18 +992,22 @@ void RtkConsistencyGuard::OnAccepted(double t, const Vec3& gnss_body_pos, const 
 
     if (yaw_locked) {
         const double meas_psi = WrapToPi(global_yaw - local_yaw);
-        psi_gl_ = has_psi_ ? WrapToPi(psi_gl_ + 0.05 * WrapToPi(meas_psi - psi_gl_)) : meas_psi;
+        const double psi_alpha = (anchors_.size() < 8 || std::fabs(WrapToPi(meas_psi - psi_gl_)) > 0.04)
+                                     ? 0.25
+                                     : 0.05;
+        psi_gl_ = has_psi_ ? WrapToPi(psi_gl_ + psi_alpha * WrapToPi(meas_psi - psi_gl_)) : meas_psi;
         has_psi_ = true;
     }
 
     last_clean_time_ = t;
     last_clean_path_ = cum_path_len_;
+    last_clean_local_yaw_ = local_yaw;
     last_clean_gnss_ = gnss_body_pos;
     last_clean_local_ = local_p;
     last_clean_global_p_ = global_p_xy;
     has_clean_ = true;
 
-    PushAnchor(t, gnss_body_pos.Head2(), local_p.Head2(), global_p_xy, cum_path_len_);
+    PushAnchor(t, gnss_body_pos.Head2(), local_p.Head2(), global_p_xy, cum_path_len_, local_yaw);
 }
 
 // ===================== TrajectoryYawAligner =====================
@@ -1035,25 +1088,29 @@ void StaticDetector::UpdateThresholds(double gyro_thresh, double acce_thresh) {
 
 void StaticDetector::Reset() {
     calm_count_ = 0;
+    calm_dur_ = 0.0;
     is_static_ = false;
 }
 
 bool StaticDetector::Update(const Vec3& gyro_unbiased, const Vec3& acce_unbiased, double g_norm,
                             bool odom_fresh_healthy, double odom_vx, double odom_vw,
-                            bool gnss_fresh, double gnss_speed, double lin_acce_norm) {
+                            bool gnss_fresh, double gnss_speed, double lin_acce_norm,
+                            double dt) {
     // 若提供世界系线性加速度 ||R*(a-ba)+g||，可避免水平匀加速因正交于重力导致模长几乎不变而误判静止
     const double acce_err = (lin_acce_norm >= 0.0) ? lin_acce_norm : std::fabs(acce_unbiased.Norm() - g_norm);
     const double eff_acce_th = (lin_acce_norm >= 0.0) ? std::max(acce_thresh_, 0.35) : acce_thresh_;
     const bool imu_calm = (gyro_unbiased.Norm() < gyro_thresh_) && (acce_err < eff_acce_th);
     if (imu_calm) {
         if (calm_count_ < 100) ++calm_count_;
+        calm_dur_ = std::min(5.0, calm_dur_ + Clamp(dt, 0.002, 0.25));
     } else {
         calm_count_ = 0;
+        calm_dur_ = 0.0;
     }
 
     const bool odom_static = !odom_fresh_healthy || (std::fabs(odom_vx) < 0.02 && std::fabs(odom_vw) < 0.03);
     const bool gnss_static = odom_fresh_healthy || !gnss_fresh || (gnss_speed < 0.08);
-    is_static_ = (calm_count_ >= 8) && odom_static && gnss_static;
+    is_static_ = (calm_count_ >= 3 && calm_dur_ >= 0.28) && odom_static && gnss_static;
     return is_static_;
 }
 
@@ -1159,7 +1216,8 @@ bool LeverArmCalibrator::Update(double t, const Vec2& z_ant_xy, const Vec2& loca
     // 贝叶斯先验失配自愈：若非零初值严重错误（连续 2 次转弯 >3σ 失配），自动放宽先验重新收敛
     if (std::isfinite(d2) && d2 > 9.0 && P_(0, 0) < 0.15 * 0.15) {
         ++mismatch_streak_;
-        if (mismatch_streak_ >= 2) {
+        const int req_streak = (d2 > 25.0) ? 2 : 4;
+        if (mismatch_streak_ >= req_streak) {
             P_ = Mat2::Identity() * (wide_prior_std_ * wide_prior_std_);
             mismatch_streak_ = 0;
             PHt = P_ * H.Transpose();
@@ -1356,7 +1414,7 @@ void OdomExtrinsicCalibrator::Reset() {
 void OdomExtrinsicCalibrator::UpdateOdomLever(double omega_z, const Vec2& v_gnss_body_xy,
                                               double odom_vx_scaled, double vel_std) {
     if (!std::isfinite(omega_z) || std::fabs(omega_z) <= 0.30 || !v_gnss_body_xy.AllFinite()) return;
-    if (lever_updates_ >= 30 && var_lx_ < 0.015 * 0.015 && var_ly_ < 0.015 * 0.015) return;
+    if (lever_updates_ >= 60 && var_lx_ < 0.012 * 0.012 && var_ly_ < 0.012 * 0.012) return;
 
     const double r_l = std::pow(std::max(0.06, vel_std) / std::fabs(omega_z), 2) + 0.03 * 0.03;
 
@@ -1375,9 +1433,10 @@ void OdomExtrinsicCalibrator::UpdateOdomLever(double omega_z, const Vec2& v_gnss
         }
     } else {
         lever_mis_x_ = 0;
-        const double Kx = Clamp(var_lx_ / (var_lx_ + r_l), 0.02, 0.35);
+        const double Kx_raw = var_lx_ / (var_lx_ + r_l);
+        const double Kx = Clamp(Kx_raw, 0.025, 0.35);
         odom_lever_.x = Clamp(odom_lever_.x + Kx * (z_lx - odom_lever_.x), -0.60, 0.60);
-        var_lx_ = std::max(0.01 * 0.01, (1.0 - Kx) * var_lx_);
+        var_lx_ = std::max(0.01 * 0.01, (1.0 - Kx_raw) * var_lx_);
         updated = true;
     }
 
@@ -1389,9 +1448,10 @@ void OdomExtrinsicCalibrator::UpdateOdomLever(double omega_z, const Vec2& v_gnss
         }
     } else {
         lever_mis_y_ = 0;
-        const double Ky = Clamp(var_ly_ / (var_ly_ + r_l), 0.02, 0.35);
+        const double Ky_raw = var_ly_ / (var_ly_ + r_l);
+        const double Ky = Clamp(Ky_raw, 0.025, 0.35);
         odom_lever_.y = Clamp(odom_lever_.y + Ky * (z_ly - odom_lever_.y), -0.60, 0.60);
-        var_ly_ = std::max(0.01 * 0.01, (1.0 - Ky) * var_ly_);
+        var_ly_ = std::max(0.01 * 0.01, (1.0 - Ky_raw) * var_ly_);
         updated = true;
     }
     if (updated) ++lever_updates_;
@@ -1403,7 +1463,7 @@ void OdomExtrinsicCalibrator::UpdateMountYaw(const Vec2& a_chassis_xy, const Vec
 
     const double nc = a_chassis_xy.Norm();
     const double ni = a_imu_lvl_xy.Norm();
-    if (nc <= 0.70 || ni <= 0.50 || std::fabs(nc - ni) >= 0.40 * nc) return;
+    if (nc <= 1.80 || ni <= 1.20 || std::fabs(nc - ni) >= 0.40 * nc) return;
 
     const double meas_dyaw = WrapToPi(std::atan2(a_chassis_xy.y, a_chassis_xy.x) -
                                       std::atan2(a_imu_lvl_xy.y, a_imu_lvl_xy.x));

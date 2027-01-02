@@ -86,9 +86,9 @@ class OdomGuard {
                ((std::fabs(last_vw_ - gyro_z) > thresh) || (t < long_slip_until_) || stalled_spin_);
     }
     double SlipNoiseScale(double t, double gyro_z, double thresh = 0.12) const {
-        const double r = (has_odom_ && healthy_ && std::fabs(last_vw_ - gyro_z) > thresh)
-                             ? rot_slip_scale_
-                             : 1.0;
+        (void)gyro_z;
+        (void)thresh;
+        const double r = (has_odom_ && healthy_) ? rot_slip_scale_ : 1.0;
         const double l = (t < long_slip_until_ || stalled_spin_) ? long_slip_scale_ : 1.0;
         return std::max(r, l);
     }
@@ -149,6 +149,7 @@ class OdomGuard {
     double long_slip_until_ = -1e9;
     int long_dv_streak_ = 0;
     int stall_spin_count_ = 0;
+    double stall_spin_dur_ = 0.0;
     bool stalled_spin_ = false;
     RingBuf<VelSample, 32> vel_win_;
 
@@ -182,6 +183,9 @@ class GnssGuard {
     bool HasRawFixFresh(double t_now, double max_age = 2.0) const {
         return has_raw_fix_ && (t_now - last_raw_fix_time_) < max_age;
     }
+    bool HasRawSpeedFresh(double t_now, double max_age = 2.0) const {
+        return has_raw_fix_ && raw_speed_valid_ && (t_now - last_raw_fix_time_) < max_age;
+    }
     double GetRawSpeed(double t_now) const {
         return (has_raw_fix_ && (t_now - last_raw_fix_time_) < 2.5) ? raw_speed_ : recent_speed_;
     }
@@ -207,6 +211,7 @@ class GnssGuard {
     double observed_max_speed_ = 0.5;
 
     bool has_raw_fix_ = false;
+    bool raw_speed_valid_ = false;
     double last_raw_fix_time_ = 0.0;
     double raw_speed_ = 0.0;
     RingBuf<RawPosSample, 32> raw_speed_win_;
@@ -235,6 +240,7 @@ class RtkConsistencyGuard {
     };
 
     void Reset();
+    void OnImuTurnGap();
 
     EvalResult Evaluate(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
                         const Vec2& curr_global_p_xy,
@@ -260,9 +266,10 @@ class RtkConsistencyGuard {
         Vec2 local_xy;
         Vec2 global_p_xy;
         double cum_path = 0.0;
+        double local_yaw = 0.0;
         Anchor() = default;
-        Anchor(double t_, const Vec2& g_, const Vec2& l_, const Vec2& gp_, double c_)
-            : t(t_), gnss_xy(g_), local_xy(l_), global_p_xy(gp_), cum_path(c_) {}
+        Anchor(double t_, const Vec2& g_, const Vec2& l_, const Vec2& gp_, double c_, double ly_ = 0.0)
+            : t(t_), gnss_xy(g_), local_xy(l_), global_p_xy(gp_), cum_path(c_), local_yaw(ly_) {}
     };
 
     Vec2 RotateLocalToGlobal(const Vec2& v) const {
@@ -272,15 +279,18 @@ class RtkConsistencyGuard {
     }
 
     static double ComputeNormalizedSigma(const Vec2& r, const Vec2& dpl, double dL, double dt,
-                                         double gnss_xy_std, double odom_scale_std, double yaw_std);
+                                         double gnss_xy_std, double odom_scale_std, double yaw_std,
+                                         double net_dyaw = 0.0);
 
-    void PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, const Vec2& gp_xy, double cum_path);
+    void PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, const Vec2& gp_xy,
+                    double cum_path, double local_yaw);
 
     bool has_clean_ = false;
     bool has_psi_ = false;
     double psi_gl_ = 0.0;
     double last_clean_time_ = 0.0;
     double last_clean_path_ = 0.0;
+    double last_clean_local_yaw_ = 0.0;
     Vec3 last_clean_gnss_;
     Vec3 last_clean_local_;
     Vec2 last_clean_global_p_;
@@ -351,15 +361,17 @@ class StaticDetector {
     void Reset();
     bool Update(const Vec3& gyro_unbiased, const Vec3& acce_unbiased, double g_norm,
                 bool odom_fresh_healthy, double odom_vx, double odom_vw,
-                bool gnss_fresh, double gnss_speed, double lin_acce_norm = -1.0);
+                bool gnss_fresh, double gnss_speed, double lin_acce_norm = -1.0,
+                double dt = 0.04);
 
     bool IsStatic() const { return is_static_; }
-    bool IsImuCalm() const { return calm_count_ >= 8; }
+    bool IsImuCalm() const { return calm_count_ >= 3 && calm_dur_ >= 0.28; }
 
    private:
     double gyro_thresh_ = 0.035;
     double acce_thresh_ = 0.25;
     int calm_count_ = 0;
+    double calm_dur_ = 0.0;
     bool is_static_ = false;
 };
 
@@ -375,6 +387,7 @@ class LeverArmCalibrator {
 
     const Vec3& GetLeverArm() const { return lever_; }
     int GetUpdates() const { return updates_; }
+    bool IsPriorTight() const { return P_(0, 0) < 0.08 * 0.08 && P_(1, 1) < 0.08 * 0.08; }
 
    private:
     Vec3 lever_;
