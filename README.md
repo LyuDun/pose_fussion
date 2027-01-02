@@ -43,8 +43,14 @@ eval_fusion.py        # 全量基准测试（Suite A/B/C1/C2/C2b/C3/C4/D/E/F/G�
 统一 8 列 RFC-4180 CSV（表头 `type,t,v1,v2,v3,v4,v5,v6`，SI 单位 / WGS84 角度 / 单调秒，CLI 同时兼容旧版空格分隔输入）：
 - `IMU,t,gx,gy,gz,ax,ay,az`
 - `ODOM,t,vx,vw,,,,`
-- `GNSS,t,status,lat,lon,alt,,`
+- `GNSS,t,status,lat,lon,alt[,ve,vn]`（可选 `v5=ve, v6=vn` 为 ENU 多普勒地速 `m/s`，缺失时留空 `,,`；`pose_fusion_cli` 检测到后会默认解析并融合，可通过 `--no-gnss-vel` 关闭）
 - `MAG,t,mx,my,mz,,,`
+
+`data/field_mower_rtk/*.csv` 额外包含 5 列接收机遥测元数据（表头扩展为 13 列：`type,t,v1,v2,v3,v4,v5,v6,rtk_sat,rtk_age,rtk_hacc,rtk_vacc,rtk_fstat`），并向后完全兼容 8 列 CSV：
+- `rtk_sat`：搜星数
+- `rtk_age`：差分电台/基站账龄（秒）
+- `rtk_hacc` / `rtk_vacc`：厂商 0–100 信号质量评分（非米级标准差，老款模块不支持时留空）
+- `rtk_fstat`：厂商 RTK 滤波/基站状态码（如 `0` / `254` / `255`）
 
 ## 编译与运行
 ```bash

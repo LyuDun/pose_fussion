@@ -16,6 +16,28 @@ static bool EndsWithCsv(const std::string& p) {
     return p.size() >= 4 && p.compare(p.size() - 4, 4, ".csv") == 0;
 }
 
+static bool ParseCsvOptionalDouble(const char* p, const char** next_out, double& out) {
+    if (!p) {
+        if (next_out) *next_out = nullptr;
+        return false;
+    }
+    const char* end = p;
+    while (*end != '\0' && *end != ',' && *end != '\r' && *end != '\n') ++end;
+    if (next_out) *next_out = (*end == ',') ? (end + 1) : end;
+
+    while (p < end && (*p == ' ' || *p == '\t')) ++p;
+    const char* tok_end = end;
+    while (tok_end > p && (tok_end[-1] == ' ' || tok_end[-1] == '\t')) --tok_end;
+    if (p == tok_end) return false;
+
+    std::string tok(p, static_cast<size_t>(tok_end - p));
+    char* parse_end = nullptr;
+    const double val = std::strtod(tok.c_str(), &parse_end);
+    if (parse_end != tok.c_str() + tok.size() || !std::isfinite(val)) return false;
+    out = val;
+    return true;
+}
+
 int main(int argc, char** argv) {
     std::vector<std::string> pos_args;
     pose_fusion::Config cfg;
@@ -53,6 +75,8 @@ int main(int argc, char** argv) {
         double t;
         int st;
         double lat, lon, alt;
+        bool has_vel = false;
+        pose_fusion::Vec3 vel_enu;
     };
     std::deque<DelayedGnssRec> gnss_delay_q;
 
@@ -62,6 +86,7 @@ int main(int argc, char** argv) {
     bool has_inj_shock = false;
     double shock_t0 = 0.0, shock_t1 = 0.0;
 
+    bool use_csv_gnss_vel = true;
     bool sim_gnss_vel = false;
     bool has_clean_gnss_prev = false;
     double clean_gnss_prev_t = 0.0;
@@ -147,6 +172,8 @@ int main(int argc, char** argv) {
             shock_t1 = std::atof(argv[++i]);
         } else if (arg == "--sim-gnss-vel") {
             sim_gnss_vel = true;
+        } else if (arg == "--no-gnss-vel") {
+            use_csv_gnss_vel = false;
         } else if (arg == "--local-out" && i + 1 < argc) {
             local_out_path = argv[++i];
         } else {
@@ -275,10 +302,28 @@ int main(int argc, char** argv) {
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec && !(has_blackout && t >= blackout_t0 && t <= blackout_t1)) {
-                    // 模拟接收机原生多普勒速度（在注入位置慢漂之前由干净位置差分得到）
+                    // 解析 CSV 可选原生多普勒地速（v5=ve, v6=vn, m/s ENU）
                     bool has_vel = false;
                     pose_fusion::Vec3 vel_enu;
-                    if (sim_gnss_vel && (st == 4 || st == 5)) {
+                    if (is_csv && use_csv_gnss_vel) {
+                        const char* p = line + 5;
+                        int commas_seen = 0;
+                        while (*p != '\0' && *p != '\r' && *p != '\n' && commas_seen < 5) {
+                            if (*p == ',') ++commas_seen;
+                            ++p;
+                        }
+                        if (commas_seen == 5) {
+                            const char* next = nullptr;
+                            double ve = 0.0, vn = 0.0;
+                            if (ParseCsvOptionalDouble(p, &next, ve) &&
+                                ParseCsvOptionalDouble(next, &next, vn)) {
+                                has_vel = true;
+                                vel_enu = pose_fusion::Vec3(ve, vn, 0.0);
+                            }
+                        }
+                    }
+                    // 仅在 CSV 未提供原生多普勒速度时，按 --sim-gnss-vel 由干净位置差分模拟
+                    if (!has_vel && sim_gnss_vel && (st == 4 || st == 5)) {
                         if (has_clean_gnss_prev) {
                             const double dt_g = t - clean_gnss_prev_t;
                             if (dt_g > 0.05 && dt_g < 5.0) {
@@ -315,7 +360,15 @@ int main(int argc, char** argv) {
                                (111194.9266 * std::max(0.1, std::cos(lat_rad)));
                     }
                     if (has_inj_delay && inj_delay_sec > 0.0) {
-                        gnss_delay_q.push_back(DelayedGnssRec{t, st, lat, lon, alt});
+                        DelayedGnssRec drec;
+                        drec.t = t;
+                        drec.st = st;
+                        drec.lat = lat;
+                        drec.lon = lon;
+                        drec.alt = alt;
+                        drec.has_vel = has_vel;
+                        drec.vel_enu = vel_enu;
+                        gnss_delay_q.push_back(drec);
                         const double target_t = t - inj_delay_sec;
                         while (gnss_delay_q.size() > 1 && gnss_delay_q[1].t <= target_t) {
                             gnss_delay_q.pop_front();
@@ -329,11 +382,21 @@ int main(int argc, char** argv) {
                             lat = gnss_delay_q[0].lat + a * (gnss_delay_q[1].lat - gnss_delay_q[0].lat);
                             lon = gnss_delay_q[0].lon + a * (gnss_delay_q[1].lon - gnss_delay_q[0].lon);
                             alt = gnss_delay_q[0].alt + a * (gnss_delay_q[1].alt - gnss_delay_q[0].alt);
+                            if (gnss_delay_q[0].has_vel && gnss_delay_q[1].has_vel) {
+                                has_vel = true;
+                                vel_enu = gnss_delay_q[0].vel_enu +
+                                          (gnss_delay_q[1].vel_enu - gnss_delay_q[0].vel_enu) * a;
+                            } else {
+                                has_vel = gnss_delay_q.front().has_vel;
+                                vel_enu = gnss_delay_q.front().vel_enu;
+                            }
                         } else if (gnss_delay_q.front().t <= target_t) {
                             st = gnss_delay_q.front().st;
                             lat = gnss_delay_q.front().lat;
                             lon = gnss_delay_q.front().lon;
                             alt = gnss_delay_q.front().alt;
+                            has_vel = gnss_delay_q.front().has_vel;
+                            vel_enu = gnss_delay_q.front().vel_enu;
                         }
                     }
                     pose_fusion::GnssData d(t, st, lat, lon, alt);

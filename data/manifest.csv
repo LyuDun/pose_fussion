@@ -14,19 +14,19 @@ indoor_no_gnss/6-6-7.csv,indoor_no_gnss,529.05,11950,7895,0,0,12333,-0.05,0.14,0
 indoor_no_gnss/5-18-1.csv,indoor_no_gnss,67.99,3405,0,0,0,3403,-0.05,0.14,0.0,Indoor GNSS-free IMU+MAG only
 indoor_no_gnss/5-18-2.csv,indoor_no_gnss,166.80,8352,0,0,0,8352,-0.05,0.14,0.0,Indoor GNSS-free IMU+MAG only
 vehicle_100hz/4.csv,vehicle_100hz,1974.47,197456,0,13508,13508,197456,0.0,0.0,0.0,Cross-vehicle 100Hz IMU car benchmark (no ODOM)
-field_mower_rtk/x7_working.csv,field_mower_rtk,451.32,3806,3806,3733,3733,0,-0.01,0.0,0.2,Field X7_26 mower working (8.4Hz SHM no-mag, contains 10s gap)
-field_mower_rtk/x9_find_charger.csv,field_mower_rtk,351.84,3062,3062,2969,2969,0,-0.155,0.0,0.118,Field X9 mower find-charger (8.7Hz SHM no-mag, rtk_age up to 15s)
-field_mower_rtk/x9_leave_charger.csv,field_mower_rtk,310.80,2720,2720,2650,2650,0,-0.155,0.0,0.118,Field X9 mower leave-charger and mowing (8.8Hz SHM no-mag)
-field_mower_rtk/x9_pure_rtk.csv,field_mower_rtk,302.10,2427,2427,2347,2347,0,-0.155,0.0,0.118,Field X9 mower pure-RTK mowing 116m (8.0Hz SHM no-mag)
-field_mower_rtk/x9_working_14min.csv,field_mower_rtk,858.13,7606,7606,7397,7397,0,-0.155,0.0,0.118,Field X9 mower long run 14min (8.9Hz SHM no-mag, high slip)
-field_mower_rtk/x9_cg05_pure_rtk.csv,field_mower_rtk,366.99,2899,2899,2841,2841,0,-0.155,0.0,0.118,Field X9 mower pure-RTK 172m reciprocating mowing (7.9Hz SHM no-mag)
-field_mower_rtk/xi_pf_errors.csv,field_mower_rtk,374.94,3268,3268,3215,3215,0,-0.12,0.0,0.118,Field XI mower mowing 104m (8.7Hz SHM no-mag, grass slip)
-field_mower_rtk/xi_cf11_pf_errors.csv,field_mower_rtk,320.71,2809,2809,2777,2777,0,-0.12,0.0,0.118,Field XI mower mowing 108m (8.8Hz SHM no-mag, frequent U-turns)
-field_mower_rtk/x22_15hz_working.csv,field_mower_rtk,73.45,1032,1032,596,596,0,-0.0998,0.0,0.139,Field X22 mower working (14.0Hz SHM no-mag)
-field_mower_rtk/x22_15hz_filt254.csv,field_mower_rtk,101.44,1471,1471,835,835,0,-0.0998,0.0,0.139,Field X22 mower working with sticky RTK filter_status=254 (14.5Hz SHM no-mag)
-field_mower_rtk/x35_15hz_working.csv,field_mower_rtk,95.90,1409,1409,822,822,0,-0.0998,0.0,0.139,Field X35 mower working with tight turns (14.7Hz SHM no-mag)
-field_mower_rtk/x35_15hz_hislip.csv,field_mower_rtk,123.71,1927,1927,1108,1108,0,-0.0998,0.0,0.139,Field X35 mower steep slope high-slip working_error (15.6Hz SHM no-mag)
-field_mower_rtk/rtk_transition_filt254.csv,field_mower_rtk,367.44,3199,3199,2853,2835,0,-0.12,0.0,0.118,Field mower real RTK status transition no-base/single/float/fixed (8.7Hz SHM no-mag)
+field_mower_rtk/x7_working.csv,field_mower_rtk,451.32,3806,3806,3733,3733,0,-0.01,0.0,0.2,Field X7_26 mower working (8.4Hz SHM no-mag, contains 10s gap); +Doppler vel/sat/age/quality
+field_mower_rtk/x9_find_charger.csv,field_mower_rtk,351.84,3062,3062,2969,2969,0,-0.155,0.0,0.118,Field X9 mower find-charger (8.7Hz SHM no-mag, rtk_age up to 15s); +Doppler vel/sat/age/quality
+field_mower_rtk/x9_leave_charger.csv,field_mower_rtk,310.80,2720,2720,2650,2650,0,-0.155,0.0,0.118,Field X9 mower leave-charger and mowing (8.8Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/x9_pure_rtk.csv,field_mower_rtk,302.10,2427,2427,2347,2347,0,-0.155,0.0,0.118,Field X9 mower pure-RTK mowing 116m (8.0Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/x9_working_14min.csv,field_mower_rtk,858.13,7606,7606,7397,7397,0,-0.155,0.0,0.118,Field X9 mower long run 14min (8.9Hz SHM no-mag, high slip); +Doppler vel/sat/age/quality
+field_mower_rtk/x9_cg05_pure_rtk.csv,field_mower_rtk,366.99,2899,2899,2841,2841,0,-0.155,0.0,0.118,Field X9 mower pure-RTK 172m reciprocating mowing (7.9Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/xi_pf_errors.csv,field_mower_rtk,374.94,3268,3268,3215,3215,0,-0.12,0.0,0.118,Field XI mower mowing 104m (8.7Hz SHM no-mag, grass slip); +Doppler vel/sat/age/quality
+field_mower_rtk/xi_cf11_pf_errors.csv,field_mower_rtk,320.71,2809,2809,2777,2777,0,-0.12,0.0,0.118,Field XI mower mowing 108m (8.8Hz SHM no-mag, frequent U-turns); +Doppler vel/sat/age/quality
+field_mower_rtk/x22_15hz_working.csv,field_mower_rtk,73.45,1032,1032,596,596,0,-0.0998,0.0,0.139,Field X22 mower working (14.0Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/x22_15hz_filt254.csv,field_mower_rtk,101.44,1471,1471,835,835,0,-0.0998,0.0,0.139,Field X22 mower working with sticky RTK filter_status=254 (14.5Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/x35_15hz_working.csv,field_mower_rtk,95.90,1409,1409,822,822,0,-0.0998,0.0,0.139,Field X35 mower working with tight turns (14.7Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/x35_15hz_hislip.csv,field_mower_rtk,123.71,1927,1927,1108,1108,0,-0.0998,0.0,0.139,Field X35 mower steep slope high-slip working_error (15.6Hz SHM no-mag); +Doppler vel/sat/age/quality
+field_mower_rtk/rtk_transition_filt254.csv,field_mower_rtk,367.44,3199,3199,2853,2835,0,-0.12,0.0,0.118,Field mower real RTK status transition no-base/single/float/fixed (8.7Hz SHM no-mag); +Doppler vel/sat/age/quality
 field_mower_odom/x3_building_map.csv,field_mower_odom,203.99,1739,1739,0,0,0,-0.0998,0.0,0.139,Field X3_26 GNSS-free mapping ODOM+IMU (8.5Hz SHM no-mag)
 field_mower_odom/x5_working_hislip.csv,field_mower_odom,246.10,2169,2169,0,0,0,-0.12,0.0,0.118,Field X5_26 GNSS-free high-slip mowing ODOM+IMU (8.8Hz SHM no-mag)
 field_mower_odom/s7_working.csv,field_mower_odom,190.34,1661,1661,0,0,0,-0.01,0.0,0.2,Field S7_26 GNSS-free working ODOM+IMU (8.7Hz SHM no-mag)
