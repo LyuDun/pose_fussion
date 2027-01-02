@@ -29,14 +29,25 @@ src/
   pose_fusion_c.cpp
 examples/
   run_dataset.cpp     # 命令行评测/压测工具
-data/                 # 15 组清洗后的标准 SI / WGS84 数据集（gitignored）
-eval_fusion.py        # 全量基准测试（Suite A/B/C1/C2/C3/C4）
+data/
+  manifest.csv        # 15 组数据集索引与元信息（类别、时长、帧数、天线杆臂）
+  rtk_mower/          # 10 组室外 RTK 割草机 CSV 数据集
+  indoor_no_gnss/     # 4 组室内无 GNSS CSV 数据集
+  vehicle_100hz/      # 1 组 100Hz 车载跨平台 CSV 数据集
+eval_fusion.py        # 全量基准测试（Suite A/B/C1/C2/C2b/C3/C4/D/E/F/G）
 ```
+
+## 标准 CSV 数据格式
+统一 8 列 RFC-4180 CSV（表头 `type,t,v1,v2,v3,v4,v5,v6`，SI 单位 / WGS84 角度 / 单调秒，CLI 同时兼容旧版空格分隔输入）：
+- `IMU,t,gx,gy,gz,ax,ay,az`
+- `ODOM,t,vx,vw,,,,`
+- `GNSS,t,status,lat,lon,alt,,`
+- `MAG,t,mx,my,mz,,,`
 
 ## 编译与运行
 ```bash
 ./build.sh
-./output/bin/pose_fusion_cli data/6-25-2.txt output/6-25-2out.txt
+./output/bin/pose_fusion_cli data/rtk_mower/6-25-2.csv output/6-25-2_out.csv
 python3 eval_fusion.py
 ```
 

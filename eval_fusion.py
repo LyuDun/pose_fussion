@@ -1,6 +1,6 @@
 """Pure-algorithm benchmark suite for pose_fusion v2 (zero external dependencies).
 
-Suite A: All 15 cleaned datasets in data/*.txt (zero manual tuning)
+Suite A: All 15 cleaned CSV datasets in data/*/*.csv (zero manual tuning)
 Suite B: Sensor-offline, mis-calibration, and interference ablations
 Suite C1: Long RTK blackouts (60s-600s, with-MAG and --no-mag)
 Suite C2: Severe RTK ramp drift & multipath oscillation (status=4 kept!)
@@ -24,11 +24,16 @@ os.makedirs(SCRATCH_OUT, exist_ok=True)
 ANTENNA_POS = np.array([-0.05, 0.14, 0.0])
 
 SHENZHEN_GNSS = [
-    "6-25-2.txt", "6-24-2.txt", "6-21-3.txt", "6-13-1.txt", "6-6-1.txt",
-    "6-6-2.txt", "6-6-3.txt", "6-6-4.txt", "5-14.txt", "5-14-2.txt",
+    "rtk_mower/6-25-2.csv", "rtk_mower/6-24-2.csv", "rtk_mower/6-21-3.csv",
+    "rtk_mower/6-13-1.csv", "rtk_mower/6-6-1.csv", "rtk_mower/6-6-2.csv",
+    "rtk_mower/6-6-3.csv", "rtk_mower/6-6-4.csv", "rtk_mower/5-14.csv",
+    "rtk_mower/5-14-2.csv",
 ]
-INDOOR_NO_GNSS = ["6-6-6.txt", "6-6-7.txt", "5-18-1.txt", "5-18-2.txt"]
-CROSS_VEHICLE = ["4.txt"]
+INDOOR_NO_GNSS = [
+    "indoor_no_gnss/6-6-6.csv", "indoor_no_gnss/6-6-7.csv",
+    "indoor_no_gnss/5-18-1.csv", "indoor_no_gnss/5-18-2.csv",
+]
+CROSS_VEHICLE = ["vehicle_100hz/4.csv"]
 
 
 def win_to_wsl(p):
@@ -71,7 +76,10 @@ def load_output(path):
     rows = []
     with open(path, "r") as f:
         for line in f:
-            p = line.strip().split()
+            s = line.strip()
+            if not s or s[0] == "#" or s.startswith("x,"):
+                continue
+            p = s.split(",") if "," in s else s.split()
             if len(p) >= 8:
                 rows.append([float(x) for x in p[:8]])
     return np.array(rows, dtype=np.float64) if rows else np.zeros((0, 8))
@@ -83,9 +91,9 @@ def parse_clean(in_path):
     with open(in_path, "r") as f:
         for line in f:
             s = line.strip()
-            if not s or s[0] == "#":
+            if not s or s[0] == "#" or s.startswith("type,"):
                 continue
-            p = s.split()
+            p = s.split(",") if "," in s else s.split()
             k = p[0]
             if k == "GNSS" and len(p) >= 6:
                 t, st, lat, lon, alt = float(p[1]), int(p[2]), float(p[3]), float(p[4]), float(p[5])
@@ -284,129 +292,138 @@ def main():
     print("================ SUITE A: ALL 15 CLEAN DATASETS (0s DYNAMIC INIT) ================")
     for ds in SHENZHEN_GNSS:
         ip = os.path.join(DATA_DIR, ds)
-        op, lop, diag = run_case(ip, f"A_{ds}", local_out_name=f"A_{ds}.local")
+        base = os.path.basename(ds)
+        stem = os.path.splitext(base)[0]
+        op, lop, diag = run_case(ip, f"A_{base}", local_out_name=f"A_{stem}.local.csv")
         suite_a_diags[ds] = diag
-        summarize(ds, load_output(op), load_output(lop), eval_gnss_metrics(ip, load_output(op)), diag)
+        summarize(base, load_output(op), load_output(lop), eval_gnss_metrics(ip, load_output(op)), diag)
 
     for ds in CROSS_VEHICLE:
         ip = os.path.join(DATA_DIR, ds)
-        op, lop, diag = run_case(ip, f"A_{ds}", extra_args=["--lever-arm", "0", "0", "0"], local_out_name=f"A_{ds}.local")
+        base = os.path.basename(ds)
+        stem = os.path.splitext(base)[0]
+        op, lop, diag = run_case(ip, f"A_{base}", extra_args=["--lever-arm", "0", "0", "0"], local_out_name=f"A_{stem}.local.csv")
         out = load_output(op)
-        summarize(f"{ds} (100Hz car!)", out, load_output(lop), eval_gnss_metrics(ip, out, lever_arm=np.zeros(3)), diag)
+        summarize(f"{base} (100Hz car!)", out, load_output(lop), eval_gnss_metrics(ip, out, lever_arm=np.zeros(3)), diag)
 
     print("\n--- Indoor GNSS-Free Datasets (|fused_yaw - gyro_yaw|) ---")
     for ds in INDOOR_NO_GNSS:
         ip = os.path.join(DATA_DIR, ds)
-        op, _, diag = run_case(ip, f"A_{ds}")
+        base = os.path.basename(ds)
+        op, _, diag = run_case(ip, f"A_{base}")
         ym, y95, ymx = eval_indoor_vs_gyro(ip, load_output(op))
-        print(f"{ds:28s} | p50={ym:.1f}deg p95={y95:.1f}deg max={ymx:.1f}deg | {diag.replace('diag ', '')}")
+        print(f"{base:28s} | p50={ym:.1f}deg p95={y95:.1f}deg max={ymx:.1f}deg | {diag.replace('diag ', '')}")
 
     print("\n================ SUITE B: SENSOR-OFFLINE & INTERFERENCE ABLATION ================")
     tests = [
-        ("6-24-2 no-mag", "6-24-2.txt", ["--no-mag"], 400),
-        ("6-25-2 no-mag", "6-25-2.txt", ["--no-mag"], 400),
-        ("6-6-2  no-mag (-174deg!)", "6-6-2.txt", ["--no-mag"], 1500),
-        ("6-24-2 30s RTK blackout", "6-24-2.txt", ["--gnss-blackout", "900", "930"], 0),
-        ("6-6-2  30s RTK blackout", "6-6-2.txt", ["--gnss-blackout", "200", "230"], 0),
-        ("6-24-2 no-gnss (DR only)", "6-24-2.txt", ["--no-gnss"], 0),
-        ("6-6-2  no-gnss (DR only)", "6-6-2.txt", ["--no-gnss"], 0),
-        ("6-24-2 no-odom", "6-24-2.txt", ["--no-odom"], 0),
-        ("6-25-2 no-odom", "6-25-2.txt", ["--no-odom"], 0),
-        ("6-24-2 IMU+ODOM only", "6-24-2.txt", ["--no-gnss", "--no-mag"], 0),
-        ("6-24-2 IMU-ONLY", "6-24-2.txt", ["--no-gnss", "--no-mag", "--no-odom"], 0),
-        ("6-24-2 150m spike+60d mag", "6-24-2.txt", ["--inject-gnss-spike", "1000", "0.00135", "--inject-mag-disturb", "900", "960", "60"], 0),
-        ("6-6-2  odom*1.25 autoscale", "6-6-2.txt", ["--scale-odom", "1.25"], 0),
+        ("6-24-2 no-mag", "rtk_mower/6-24-2.csv", ["--no-mag"], 400),
+        ("6-25-2 no-mag", "rtk_mower/6-25-2.csv", ["--no-mag"], 400),
+        ("6-6-2  no-mag (-174deg!)", "rtk_mower/6-6-2.csv", ["--no-mag"], 1500),
+        ("6-24-2 30s RTK blackout", "rtk_mower/6-24-2.csv", ["--gnss-blackout", "900", "930"], 0),
+        ("6-6-2  30s RTK blackout", "rtk_mower/6-6-2.csv", ["--gnss-blackout", "200", "230"], 0),
+        ("6-24-2 no-gnss (DR only)", "rtk_mower/6-24-2.csv", ["--no-gnss"], 0),
+        ("6-6-2  no-gnss (DR only)", "rtk_mower/6-6-2.csv", ["--no-gnss"], 0),
+        ("6-24-2 no-odom", "rtk_mower/6-24-2.csv", ["--no-odom"], 0),
+        ("6-25-2 no-odom", "rtk_mower/6-25-2.csv", ["--no-odom"], 0),
+        ("6-24-2 IMU+ODOM only", "rtk_mower/6-24-2.csv", ["--no-gnss", "--no-mag"], 0),
+        ("6-24-2 IMU-ONLY", "rtk_mower/6-24-2.csv", ["--no-gnss", "--no-mag", "--no-odom"], 0),
+        ("6-24-2 150m spike+60d mag", "rtk_mower/6-24-2.csv", ["--inject-gnss-spike", "1000", "0.00135", "--inject-mag-disturb", "900", "960", "60"], 0),
+        ("6-6-2  odom*1.25 autoscale", "rtk_mower/6-6-2.csv", ["--scale-odom", "1.25"], 0),
     ]
     for label, ds, args, skip_b in tests:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, lop, diag = run_case(ip, f"B_{safe}.txt", extra_args=args, local_out_name=f"B_{safe}.local")
+        op, lop, diag = run_case(ip, f"B_{safe}.csv", extra_args=args, local_out_name=f"B_{safe}.local.csv")
         out = load_output(op)
         gm = eval_gnss_metrics(ip, out, skip_rows_before=skip_b) if ("no-gnss" not in args and "IMU-ONLY" not in label) else None
         summarize(label, out, load_output(lop), gm, diag)
 
     print("\n================ SUITE C1: LONG RTK BLACKOUTS ================")
     bo_cases = [
-        ("6-6-2  60s BO", "6-6-2.txt", 100, 160, []),
-        ("6-6-2  60s BO no-mag", "6-6-2.txt", 100, 160, ["--no-mag"]),
-        ("6-6-2  120s BO", "6-6-2.txt", 100, 220, []),
-        ("6-6-2  120s BO no-mag", "6-6-2.txt", 100, 220, ["--no-mag"]),
-        ("6-6-2  240s BO", "6-6-2.txt", 100, 340, []),
-        ("6-6-2  240s BO no-mag", "6-6-2.txt", 100, 340, ["--no-mag"]),
-        ("6-24-2 120s BO", "6-24-2.txt", 700, 820, []),
-        ("6-24-2 120s BO no-mag", "6-24-2.txt", 700, 820, ["--no-mag"]),
-        ("6-24-2 300s BO", "6-24-2.txt", 600, 900, []),
-        ("6-24-2 300s BO no-mag", "6-24-2.txt", 600, 900, ["--no-mag"]),
-        ("6-24-2 600s BO", "6-24-2.txt", 600, 1200, []),
-        ("6-24-2 600s BO no-mag", "6-24-2.txt", 600, 1200, ["--no-mag"]),
+        ("6-6-2  60s BO", "rtk_mower/6-6-2.csv", 100, 160, []),
+        ("6-6-2  60s BO no-mag", "rtk_mower/6-6-2.csv", 100, 160, ["--no-mag"]),
+        ("6-6-2  120s BO", "rtk_mower/6-6-2.csv", 100, 220, []),
+        ("6-6-2  120s BO no-mag", "rtk_mower/6-6-2.csv", 100, 220, ["--no-mag"]),
+        ("6-6-2  240s BO", "rtk_mower/6-6-2.csv", 100, 340, []),
+        ("6-6-2  240s BO no-mag", "rtk_mower/6-6-2.csv", 100, 340, ["--no-mag"]),
+        ("6-24-2 120s BO", "rtk_mower/6-24-2.csv", 700, 820, []),
+        ("6-24-2 120s BO no-mag", "rtk_mower/6-24-2.csv", 700, 820, ["--no-mag"]),
+        ("6-24-2 300s BO", "rtk_mower/6-24-2.csv", 600, 900, []),
+        ("6-24-2 300s BO no-mag", "rtk_mower/6-24-2.csv", 600, 900, ["--no-mag"]),
+        ("6-24-2 600s BO", "rtk_mower/6-24-2.csv", 600, 1200, []),
+        ("6-24-2 600s BO no-mag", "rtk_mower/6-24-2.csv", 600, 1200, ["--no-mag"]),
     ]
     for label, ds, t0, t1, extra in bo_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, lop, diag = run_case(ip, f"C1_{safe}.txt", extra_args=["--gnss-blackout", str(t0), str(t1)] + extra, local_out_name=f"C1_{safe}.local")
+        op, lop, diag = run_case(ip, f"C1_{safe}.csv", extra_args=["--gnss-blackout", str(t0), str(t1)] + extra, local_out_name=f"C1_{safe}.local.csv")
         we = eval_window_error(ip, load_output(op), t0, t1)
         if we:
             print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
 
     print("\n================ SUITE C2: SEVERE DRIFT & MULTIPATH (status=4 kept!) ================")
     dm_cases = [
-        ("6-24-2 3m ramp E", "6-24-2.txt", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0"]),
-        ("6-24-2 3m ramp E no-mag", "6-24-2.txt", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0", "--no-mag"]),
-        ("6-6-2  3m ramp N", "6-6-2.txt", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15"]),
-        ("6-6-2  3m ramp N no-mag", "6-6-2.txt", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15", "--no-mag"]),
-        ("6-24-2 ±1.5m multipath", "6-24-2.txt", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5"]),
-        ("6-24-2 ±1.5m mp no-mag", "6-24-2.txt", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5", "--no-mag"]),
-        ("6-24-2 static 2m drift", "6-24-2.txt", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0"]),
-        ("6-24-2 static 2m no-mag", "6-24-2.txt", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0", "--no-mag"]),
+        ("6-24-2 3m ramp E", "rtk_mower/6-24-2.csv", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0"]),
+        ("6-24-2 3m ramp E no-mag", "rtk_mower/6-24-2.csv", 700, 720, ["--inject-gnss-drift", "700", "720", "0.15", "0", "--no-mag"]),
+        ("6-6-2  3m ramp N", "rtk_mower/6-6-2.csv", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15"]),
+        ("6-6-2  3m ramp N no-mag", "rtk_mower/6-6-2.csv", 150, 170, ["--inject-gnss-drift", "150", "170", "0", "0.15", "--no-mag"]),
+        ("6-24-2 ±1.5m multipath", "rtk_mower/6-24-2.csv", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5"]),
+        ("6-24-2 ±1.5m mp no-mag", "rtk_mower/6-24-2.csv", 700, 740, ["--inject-gnss-multipath", "700", "740", "1.5", "--no-mag"]),
+        ("6-24-2 static 2m drift", "rtk_mower/6-24-2.csv", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0"]),
+        ("6-24-2 static 2m no-mag", "rtk_mower/6-24-2.csv", 200, 220, ["--inject-gnss-drift", "200", "220", "0.10", "0", "--no-mag"]),
     ]
     for label, ds, t0, t1, extra in dm_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"C2_{safe}.txt", extra_args=extra)
+        op, _, diag = run_case(ip, f"C2_{safe}.csv", extra_args=extra)
         we = eval_window_error(ip, load_output(op), t0, t1)
         if we:
             print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
 
     print("\n================ SUITE C2b: ULTRA-SLOW DRIFT (BOILING-FROG, status=4 kept!) ================")
     us_cases = [
-        ("6-24-2 2cm/s 120s E", "6-24-2.txt", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0"]),
-        ("6-24-2 2cm/s 120s E nm", "6-24-2.txt", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0", "--no-mag"]),
-        ("6-6-2  2cm/s 100s N", "6-6-2.txt", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020"]),
-        ("6-6-2  2cm/s 100s N nm", "6-6-2.txt", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020", "--no-mag"]),
-        ("6-24-2 static 8mm/s 180s", "6-24-2.txt", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0"]),
-        ("6-24-2 static 8mm/s nm", "6-24-2.txt", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0", "--no-mag"]),
-        ("6-24-2 no-odom doppler", "6-24-2.txt", 700, 790, ["--no-odom", "--sim-gnss-vel", "--inject-gnss-drift", "700", "790", "0.020", "0"]),
+        ("6-24-2 2cm/s 120s E", "rtk_mower/6-24-2.csv", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0"]),
+        ("6-24-2 2cm/s 120s E nm", "rtk_mower/6-24-2.csv", 680, 800, ["--inject-gnss-drift", "680", "800", "0.020", "0", "--no-mag"]),
+        ("6-6-2  2cm/s 100s N", "rtk_mower/6-6-2.csv", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020"]),
+        ("6-6-2  2cm/s 100s N nm", "rtk_mower/6-6-2.csv", 130, 230, ["--inject-gnss-drift", "130", "230", "0", "0.020", "--no-mag"]),
+        ("6-24-2 static 8mm/s 180s", "rtk_mower/6-24-2.csv", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0"]),
+        ("6-24-2 static 8mm/s nm", "rtk_mower/6-24-2.csv", 100, 280, ["--inject-gnss-drift", "100", "280", "0.008", "0", "--no-mag"]),
+        ("6-24-2 no-odom doppler", "rtk_mower/6-24-2.csv", 700, 790, ["--no-odom", "--sim-gnss-vel", "--inject-gnss-drift", "700", "790", "0.020", "0"]),
     ]
+    c2b_results = {}
     for label, ds, t0, t1, extra in us_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"C2b_{safe}.txt", extra_args=extra)
+        op, _, diag = run_case(ip, f"C2b_{safe}.csv", extra_args=extra)
         we = eval_window_error(ip, load_output(op), t0, t1)
         if we:
+            c2b_results[label] = we
             print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
 
     print("\n================ SUITE C3: FULL --no-mag COLD START ================")
-    for ds, skip_b in [("6-24-2.txt", 400), ("6-25-2.txt", 400), ("6-6-2.txt", 1500),
-                       ("6-13-1.txt", 1500), ("6-6-1.txt", 1500), ("6-6-3.txt", 1500),
-                       ("6-6-4.txt", 1500), ("5-14.txt", 1500)]:
+    for ds, skip_b in [("rtk_mower/6-24-2.csv", 400), ("rtk_mower/6-25-2.csv", 400), ("rtk_mower/6-6-2.csv", 1500),
+                       ("rtk_mower/6-13-1.csv", 1500), ("rtk_mower/6-6-1.csv", 1500), ("rtk_mower/6-6-3.csv", 1500),
+                       ("rtk_mower/6-6-4.csv", 1500), ("rtk_mower/5-14.csv", 1500)]:
         ip = os.path.join(DATA_DIR, ds)
-        op, lop, diag = run_case(ip, f"C3_{ds}", extra_args=["--no-mag"], local_out_name=f"C3_{ds}.local")
+        base = os.path.basename(ds)
+        stem = os.path.splitext(base)[0]
+        op, lop, diag = run_case(ip, f"C3_{base}", extra_args=["--no-mag"], local_out_name=f"C3_{stem}.local.csv")
         eff_skip = max(skip_b, find_post_lock_row(ip, 0.75))
-        summarize(f"no-mag {ds}", load_output(op), load_output(lop), eval_gnss_metrics(ip, load_output(op), skip_rows_before=eff_skip), diag)
+        summarize(f"no-mag {base}", load_output(op), load_output(lop), eval_gnss_metrics(ip, load_output(op), skip_rows_before=eff_skip), diag)
 
     print("\n================ SUITE C4: DYNAMIC MOVING COLD START (0s STANDSTILL!) ================")
     dyn_cases = [
-        ("6-6-2  skip100s", "6-6-2.txt", 100.0, [], ANTENNA_POS),
-        ("6-6-2  skip100s no-mag", "6-6-2.txt", 100.0, ["--no-mag"], ANTENNA_POS),
-        ("6-24-2 skip500s", "6-24-2.txt", 500.0, [], ANTENNA_POS),
-        ("6-24-2 skip500s no-mag", "6-24-2.txt", 500.0, ["--no-mag"], ANTENNA_POS),
-        ("6-6-2  skip100s+bg no-mag", "6-6-2.txt", 100.0, ["--no-mag", "--inject-gyro-bias", "0.005", "-0.005", "0.010"], ANTENNA_POS),
-        ("4.txt  skip50s (100Hz car)", "4.txt", 50.0, ["--lever-arm", "0", "0", "0"], np.zeros(3)),
+        ("6-6-2  skip100s", "rtk_mower/6-6-2.csv", 100.0, [], ANTENNA_POS),
+        ("6-6-2  skip100s no-mag", "rtk_mower/6-6-2.csv", 100.0, ["--no-mag"], ANTENNA_POS),
+        ("6-24-2 skip500s", "rtk_mower/6-24-2.csv", 500.0, [], ANTENNA_POS),
+        ("6-24-2 skip500s no-mag", "rtk_mower/6-24-2.csv", 500.0, ["--no-mag"], ANTENNA_POS),
+        ("6-6-2  skip100s+bg no-mag", "rtk_mower/6-6-2.csv", 100.0, ["--no-mag", "--inject-gyro-bias", "0.005", "-0.005", "0.010"], ANTENNA_POS),
+        ("4.csv  skip50s (100Hz car)", "vehicle_100hz/4.csv", 50.0, ["--lever-arm", "0", "0", "0"], np.zeros(3)),
     ]
     for label, ds, skip_s, extra, lever in dyn_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"C4_{safe}.txt", extra_args=["--skip-sec", str(skip_s)] + extra)
+        op, _, diag = run_case(ip, f"C4_{safe}.csv", extra_args=["--skip-sec", str(skip_s)] + extra)
         _, _, _, imu, _ = parse_clean(ip)
         t_start = imu[0][1] + skip_s
         eff_skip = find_post_lock_row(ip, 1.5, after_time=t_start)
@@ -414,48 +431,48 @@ def main():
 
     print("\n================ SUITE D: WHEEL SLIP & STALLED SPIN RESILIENCE ================")
     slip_cases = [
-        ("6-24-2 stalled spin 20s", "6-24-2.txt", 200, 220, ["--inject-wheel-slip", "200", "220", "0.6", "0"]),
-        ("6-6-2  drive slip 15s", "6-6-2.txt", 150, 165, ["--inject-wheel-slip", "150", "165", "0.6", "0"]),
-        ("6-6-2  rot slip 10s", "6-6-2.txt", 150, 160, ["--inject-wheel-slip", "150", "160", "0", "0.5"]),
-        ("6-24-2 wheel lockup 5s", "6-24-2.txt", 700, 705, ["--inject-wheel-lock", "700", "705"]),
+        ("6-24-2 stalled spin 20s", "rtk_mower/6-24-2.csv", 200, 220, ["--inject-wheel-slip", "200", "220", "0.6", "0"]),
+        ("6-6-2  drive slip 15s", "rtk_mower/6-6-2.csv", 150, 165, ["--inject-wheel-slip", "150", "165", "0.6", "0"]),
+        ("6-6-2  rot slip 10s", "rtk_mower/6-6-2.csv", 150, 160, ["--inject-wheel-slip", "150", "160", "0", "0.5"]),
+        ("6-24-2 wheel lockup 5s", "rtk_mower/6-24-2.csv", 700, 705, ["--inject-wheel-lock", "700", "705"]),
     ]
     for label, ds, t0, t1, extra in slip_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"D_{safe}.txt", extra_args=extra)
+        op, _, diag = run_case(ip, f"D_{safe}.csv", extra_args=extra)
         we = eval_window_error(ip, load_output(op), t0, t1)
         if we:
             print(f"{label:28s} | med={we[0]:.3f}m p95={we[1]:.3f}m end={we[2]:.3f}m max={we[3]:.3f}m | rec_jump={we[4]:.3f}m | {diag.replace('diag ', '')}")
 
     print("\n================ SUITE E: ONLINE AUTO-CALIBRATION ================")
     calib_cases = [
-        ("6-6-2  lever(0,0)->auto", "6-6-2.txt", ["--lever-arm", "0", "0", "0"]),
-        ("6-24-2 lever(+.3,-.25)->auto", "6-24-2.txt", ["--lever-arm", "0.30", "-0.25", "0"]),
-        ("6-13-1 lever(0,0)->auto", "6-13-1.txt", ["--lever-arm", "0", "0", "0"]),
-        ("6-6-2  odom*1.45 autoscale", "6-6-2.txt", ["--scale-odom", "1.45"]),
-        ("6-6-2  odom*0.70 autoscale", "6-6-2.txt", ["--scale-odom", "0.70"]),
+        ("6-6-2  lever(0,0)->auto", "rtk_mower/6-6-2.csv", ["--lever-arm", "0", "0", "0"]),
+        ("6-24-2 lever(+.3,-.25)->auto", "rtk_mower/6-24-2.csv", ["--lever-arm", "0.30", "-0.25", "0"]),
+        ("6-13-1 lever(0,0)->auto", "rtk_mower/6-13-1.csv", ["--lever-arm", "0", "0", "0"]),
+        ("6-6-2  odom*1.45 autoscale", "rtk_mower/6-6-2.csv", ["--scale-odom", "1.45"]),
+        ("6-6-2  odom*0.70 autoscale", "rtk_mower/6-6-2.csv", ["--scale-odom", "0.70"]),
     ]
     for label, ds, extra in calib_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"E_{safe}.txt", extra_args=extra)
+        op, _, diag = run_case(ip, f"E_{safe}.csv", extra_args=extra)
         out = load_output(op)
         summarize(label, out, None, eval_gnss_metrics(ip, out), diag)
 
     print("\n================ SUITE F: OPEN-SOURCE ENHANCEMENTS (DELAY/DOPPLER/MOUNT/SHOCK/GSF) ================")
     ext_cases = [
-        ("4.txt  +150ms GNSS delay", "4.txt", ["--inject-gnss-delay", "0.15", "--gnss-delay", "0.15", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
-        ("6-24-2 +150ms auto-delay", "6-24-2.txt", ["--inject-gnss-delay", "0.15", "--auto-gnss-delay"], ANTENNA_POS, 0),
-        ("4.txt  +Doppler vel", "4.txt", ["--sim-gnss-vel", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
-        ("6-24-2 no-odom +Doppler", "6-24-2.txt", ["--no-odom", "--sim-gnss-vel"], ANTENNA_POS, 0),
-        ("6-24-2 +12deg IMU mount", "6-24-2.txt", ["--inject-imu-mount-yaw", "12", "--imu-mount-yaw", "12"], ANTENNA_POS, 0),
-        ("6-24-2 90m/s2 IMU shock", "6-24-2.txt", ["--inject-imu-shock", "500", "502"], ANTENNA_POS, 0),
-        ("6-24-2 no-mag no-odom 500s", "6-24-2.txt", ["--no-mag", "--no-odom", "--skip-sec", "500"], ANTENNA_POS, 500.0),
+        ("4.csv  +150ms GNSS delay", "vehicle_100hz/4.csv", ["--inject-gnss-delay", "0.15", "--gnss-delay", "0.15", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
+        ("6-24-2 +150ms auto-delay", "rtk_mower/6-24-2.csv", ["--inject-gnss-delay", "0.15", "--auto-gnss-delay"], ANTENNA_POS, 0),
+        ("4.csv  +Doppler vel", "vehicle_100hz/4.csv", ["--sim-gnss-vel", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
+        ("6-24-2 no-odom +Doppler", "rtk_mower/6-24-2.csv", ["--no-odom", "--sim-gnss-vel"], ANTENNA_POS, 0),
+        ("6-24-2 +12deg IMU mount", "rtk_mower/6-24-2.csv", ["--inject-imu-mount-yaw", "12", "--imu-mount-yaw", "12"], ANTENNA_POS, 0),
+        ("6-24-2 90m/s2 IMU shock", "rtk_mower/6-24-2.csv", ["--inject-imu-shock", "500", "502"], ANTENNA_POS, 0),
+        ("6-24-2 no-mag no-odom 500s", "rtk_mower/6-24-2.csv", ["--no-mag", "--no-odom", "--skip-sec", "500"], ANTENNA_POS, 500.0),
     ]
     for label, ds, extra, lever, skip_s in ext_cases:
         ip = os.path.join(DATA_DIR, ds)
         safe = "".join(ch if ch.isalnum() else "_" for ch in label)
-        op, _, diag = run_case(ip, f"F_{safe}.txt", extra_args=extra)
+        op, _, diag = run_case(ip, f"F_{safe}.csv", extra_args=extra)
         out = load_output(op)
         eff_skip = 0
         if skip_s > 0.0:
@@ -479,24 +496,24 @@ def main():
         tag = "PASS" if ok else "FAIL"
         print(f"[{tag}] {name:34s} | max_dxy={dxy:.4f}m (<{max_dxy_lim:.2f}) | max_dz={dz:.4f}m (<{max_dz_lim:.2f})")
 
-    check_jump("A_6-25-2.txt.local (5945s DR)", os.path.join(SCRATCH_OUT, "A_6-25-2.txt.local"), 0.05, 0.05)
-    check_jump("B_6-24-2 no-gnss (global)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.txt"), 0.05, 0.05)
-    check_jump("B_6-24-2 no-gnss (local)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.local"), 0.05, 0.05)
+    check_jump("A_6-25-2.local.csv (5945s DR)", os.path.join(SCRATCH_OUT, "A_6-25-2.local.csv"), 0.05, 0.05)
+    check_jump("B_6-24-2 no-gnss (global)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.csv"), 0.05, 0.05)
+    check_jump("B_6-24-2 no-gnss (local)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.local.csv"), 0.05, 0.05)
 
-    _, _, _, imu_624, _ = parse_clean(os.path.join(DATA_DIR, "6-24-2.txt"))
+    _, _, _, imu_624, _ = parse_clean(os.path.join(DATA_DIR, "rtk_mower/6-24-2.csv"))
     imu_t_624 = np.array([x[1] for x in imu_624])
     imu_i_624 = np.array([x[0] for x in imu_624])
     bo_mask = (imu_t_624 >= 605.0) & (imu_t_624 <= 1195.0)
     bo_r0, bo_r1 = int(imu_i_624[bo_mask][0]), int(imu_i_624[bo_mask][-1]) + 1
-    check_jump("C1_6-24-2 600s BO interior", os.path.join(SCRATCH_OUT, "C1_6_24_2_600s_BO.txt"), 0.10, 0.10, bo_r0, bo_r1)
-    check_jump("A_6-6-6.txt (indoor GNSS-free)", os.path.join(SCRATCH_OUT, "A_6-6-6.txt"), 0.05, 0.05)
+    check_jump("C1_6-24-2 600s BO interior", os.path.join(SCRATCH_OUT, "C1_6_24_2_600s_BO.csv"), 0.10, 0.10, bo_r0, bo_r1)
+    check_jump("A_6-6-6.csv (indoor GNSS-free)", os.path.join(SCRATCH_OUT, "A_6-6-6.csv"), 0.05, 0.05)
 
     rb_bad = []
     for ds in SHENZHEN_GNSS:
         m = re.search(r"rb=(\d+)", suite_a_diags.get(ds, ""))
         rb = int(m.group(1)) if m else 0
-        # 6-21-3.txt 在 t_rel=2604..2652s 静止 (vx=0, vw=0) 期间存在真实 -0.63m RTK 跳移，允许 rb<=1
-        lim = 1 if ds == "6-21-3.txt" else 0
+        # rtk_mower/6-21-3.csv 在 t_rel=2604..2652s 静止 (vx=0, vw=0) 期间存在真实 -0.63m RTK 跳移，允许 rb<=1
+        lim = 1 if ds == "rtk_mower/6-21-3.csv" else 0
         if rb > lim:
             rb_bad.append((ds, rb))
     if not rb_bad:
@@ -504,6 +521,24 @@ def main():
     else:
         guards_failed += 1
         print(f"[FAIL] {'Suite A clean RTK rollbacks':34s} | exceeded: {rb_bad}")
+
+    c2b_limits = [
+        ("6-24-2 2cm/s 120s E", 0.40, 0.65),
+        ("6-24-2 static 8mm/s 180s", 0.35, 0.50),
+        ("6-6-2  2cm/s 100s N", 1.05, 1.35),
+    ]
+    for lbl, med_lim, max_lim in c2b_limits:
+        we = c2b_results.get(lbl)
+        if we is None:
+            guards_failed += 1
+            print(f"[FAIL] {('C2b ' + lbl):34s} | missing result")
+            continue
+        ok = (we[0] < med_lim) and (max_lim is None or we[3] < max_lim)
+        if not ok:
+            guards_failed += 1
+        tag = "PASS" if ok else "FAIL"
+        max_str = f"max={we[3]:.3f}m (<{max_lim:.2f})" if max_lim is not None else f"max={we[3]:.3f}m"
+        print(f"[{tag}] {('C2b ' + lbl):34s} | med={we[0]:.3f}m (<{med_lim:.2f}) | {max_str}")
 
     if guards_failed > 0:
         print(f"SUITE G FAILED: {guards_failed} guard(s) violated")

@@ -12,6 +12,10 @@
 
 #include "pose_fusion/pose_fusion.hpp"
 
+static bool EndsWithCsv(const std::string& p) {
+    return p.size() >= 4 && p.compare(p.size() - 4, 4, ".csv") == 0;
+}
+
 int main(int argc, char** argv) {
     std::vector<std::string> pos_args;
     pose_fusion::Config cfg;
@@ -150,8 +154,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    const std::string in_path = (pos_args.size() >= 1) ? pos_args[0] : "data/6-25-2.txt";
-    const std::string out_path = (pos_args.size() >= 2) ? pos_args[1] : "output/6-25-2out.txt";
+    const std::string in_path = (pos_args.size() >= 1) ? pos_args[0] : "data/rtk_mower/6-25-2.csv";
+    const std::string out_path = (pos_args.size() >= 2) ? pos_args[1] : "output/6-25-2_out.csv";
+    const bool out_csv = EndsWithCsv(out_path);
+    const bool local_csv = EndsWithCsv(local_out_path);
 
     std::FILE* fin = std::fopen(in_path.c_str(), "r");
     if (!fin) {
@@ -168,7 +174,11 @@ int main(int argc, char** argv) {
             std::cerr << "Cannot open output: " << out_path << "\n";
             return -1;
         }
-        if (!local_out_path.empty()) flocal = std::fopen(local_out_path.c_str(), "w");
+        if (out_csv) std::fprintf(fout, "x,y,z,roll,pitch,yaw,vx,vw\n");
+        if (!local_out_path.empty()) {
+            flocal = std::fopen(local_out_path.c_str(), "w");
+            if (flocal && local_csv) std::fprintf(flocal, "x,y,z,roll,pitch,yaw,vx,vw\n");
+        }
     }
 
     pose_fusion::PoseFusion engine(cfg);
@@ -187,13 +197,19 @@ int main(int argc, char** argv) {
     double x = 0.0, y = 0.0, z = 0.0, roll = 0.0, pitch = 0.0, yaw = 0.0, vx = 0.0, vw = 0.0;
 
     while (std::fgets(line, sizeof(line), fin)) {
-        if (line[0] == '\0' || line[0] == '\n' || line[0] == '\r' || line[0] == '#') continue;
+        if (line[0] == '\0' || line[0] == '\n' || line[0] == '\r' || line[0] == '#' ||
+            std::strncmp(line, "type,", 5) == 0) {
+            continue;
+        }
 
         double t = 0.0;
-        if (std::strncmp(line, "IMU ", 4) == 0) {
+        bool parsed_row = false;
+        if (std::strncmp(line, "IMU,", 4) == 0 || std::strncmp(line, "IMU ", 4) == 0) {
+            const bool is_csv = (line[3] == ',');
             double gx, gy, gz, ax, ay, az;
-            if (std::sscanf(line + 4, "%lf %lf %lf %lf %lf %lf %lf",
-                            &t, &gx, &gy, &gz, &ax, &ay, &az) == 7) {
+            const char* fmt = is_csv ? "%lf,%lf,%lf,%lf,%lf,%lf,%lf" : "%lf %lf %lf %lf %lf %lf %lf";
+            if (std::sscanf(line + 4, fmt, &t, &gx, &gy, &gz, &ax, &ay, &az) == 7) {
+                parsed_row = true;
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec) {
@@ -219,9 +235,13 @@ int main(int argc, char** argv) {
                     ++n_imu;
                 }
             }
-        } else if (std::strncmp(line, "ODOM ", 5) == 0 || std::strncmp(line, "Odom ", 5) == 0) {
+        } else if (std::strncmp(line, "ODOM,", 5) == 0 || std::strncmp(line, "Odom,", 5) == 0 ||
+                   std::strncmp(line, "ODOM ", 5) == 0 || std::strncmp(line, "Odom ", 5) == 0) {
+            const bool is_csv = (line[4] == ',');
             double ovx, ovw;
-            if (std::sscanf(line + 5, "%lf %lf %lf", &t, &ovx, &ovw) == 3) {
+            const char* fmt = is_csv ? "%lf,%lf,%lf" : "%lf %lf %lf";
+            if (std::sscanf(line + 5, fmt, &t, &ovx, &ovw) == 3) {
+                parsed_row = true;
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec) {
@@ -245,10 +265,13 @@ int main(int argc, char** argv) {
                     ++n_odom;
                 }
             }
-        } else if (std::strncmp(line, "GNSS ", 5) == 0) {
+        } else if (std::strncmp(line, "GNSS,", 5) == 0 || std::strncmp(line, "GNSS ", 5) == 0) {
+            const bool is_csv = (line[4] == ',');
             int st = 0;
             double lat, lon, alt;
-            if (std::sscanf(line + 5, "%lf %d %lf %lf %lf", &t, &st, &lat, &lon, &alt) == 5) {
+            const char* fmt = is_csv ? "%lf,%d,%lf,%lf,%lf" : "%lf %d %lf %lf %lf";
+            if (std::sscanf(line + 5, fmt, &t, &st, &lat, &lon, &alt) == 5) {
+                parsed_row = true;
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec && !(has_blackout && t >= blackout_t0 && t <= blackout_t1)) {
@@ -327,9 +350,12 @@ int main(int argc, char** argv) {
                     ++n_gnss;
                 }
             }
-        } else if (std::strncmp(line, "MAG ", 4) == 0) {
+        } else if (std::strncmp(line, "MAG,", 4) == 0 || std::strncmp(line, "MAG ", 4) == 0) {
+            const bool is_csv = (line[3] == ',');
             double mx, my, mz;
-            if (std::sscanf(line + 4, "%lf %lf %lf %lf", &t, &mx, &my, &mz) == 4) {
+            const char* fmt = is_csv ? "%lf,%lf,%lf,%lf" : "%lf %lf %lf %lf";
+            if (std::sscanf(line + 4, fmt, &t, &mx, &my, &mz) == 4) {
+                parsed_row = true;
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec) {
@@ -355,12 +381,13 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (fout) {
+        if (fout && parsed_row) {
             const pose_fusion::PoseState& gs = engine.GlobalState();
             gs.GetPose(x, y, z);
             gs.GetRPY(roll, pitch, yaw);
             gs.GetVelocity(vx, vw);
-            std::fprintf(fout, "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+            std::fprintf(fout, out_csv ? "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n"
+                                       : "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
                          x, y, z, roll, pitch, yaw, vx, vw);
             if (flocal) {
                 double lx, ly, lz, lr, lp, lyaw, lvx, lvw;
@@ -368,7 +395,8 @@ int main(int argc, char** argv) {
                 ls.GetPose(lx, ly, lz);
                 ls.GetRPY(lr, lp, lyaw);
                 ls.GetVelocity(lvx, lvw);
-                std::fprintf(flocal, "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
+                std::fprintf(flocal, local_csv ? "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n"
+                                               : "%.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f\n",
                              lx, ly, lz, lr, lp, lyaw, lvx, lvw);
             }
             if (x > max_x) max_x = x;

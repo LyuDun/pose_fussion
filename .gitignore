@@ -1,7 +1,6 @@
 build/
 output/
 compile/
-data/
 __pycache__/
 *.pyc
 .vscode/

@@ -1,0 +1,16 @@
+path,category,duration_s,imu_count,odom_count,gnss_count,gnss_fixed_count,mag_count,lever_arm_x,lever_arm_y,lever_arm_z,notes
+rtk_mower/6-25-2.csv,rtk_mower,5944.75,139413,139205,10224,9852,139444,-0.05,0.14,0.0,Shenzhen RTK mower long run (~5945s)
+rtk_mower/6-24-2.csv,rtk_mower,2102.80,49078,48845,3563,3302,49100,-0.05,0.14,0.0,Shenzhen RTK mower standard benchmark
+rtk_mower/6-21-3.csv,rtk_mower,3879.73,90071,89855,6733,6298,90098,-0.05,0.14,0.0,Shenzhen RTK mower (contains 48s static -0.63m RTK shift)
+rtk_mower/6-13-1.csv,rtk_mower,927.58,20978,20986,1630,1629,21228,-0.05,0.14,0.0,Shenzhen RTK mower
+rtk_mower/6-6-1.csv,rtk_mower,100.37,2775,1264,160,160,2775,-0.05,0.14,0.0,Shenzhen RTK mower
+rtk_mower/6-6-2.csv,rtk_mower,473.48,12739,6254,804,804,12741,-0.05,0.14,0.0,Shenzhen RTK mower (reverse initial heading -174deg)
+rtk_mower/6-6-3.csv,rtk_mower,535.99,12914,7582,920,920,13197,-0.05,0.14,0.0,Shenzhen RTK mower
+rtk_mower/6-6-4.csv,rtk_mower,403.87,9872,5468,699,699,10250,-0.05,0.14,0.0,Shenzhen RTK mower
+rtk_mower/5-14.csv,rtk_mower,722.22,36150,0,1288,1263,36152,-0.05,0.14,0.0,Shenzhen RTK mower (no ODOM)
+rtk_mower/5-14-2.csv,rtk_mower,239.12,11971,0,424,424,11972,-0.05,0.14,0.0,Shenzhen RTK mower (no ODOM)
+indoor_no_gnss/6-6-6.csv,indoor_no_gnss,262.03,6933,3512,0,0,7055,-0.05,0.14,0.0,Indoor GNSS-free with ODOM
+indoor_no_gnss/6-6-7.csv,indoor_no_gnss,529.05,11950,7895,0,0,12333,-0.05,0.14,0.0,Indoor GNSS-free with ODOM
+indoor_no_gnss/5-18-1.csv,indoor_no_gnss,67.99,3405,0,0,0,3403,-0.05,0.14,0.0,Indoor GNSS-free IMU+MAG only
+indoor_no_gnss/5-18-2.csv,indoor_no_gnss,166.80,8352,0,0,0,8352,-0.05,0.14,0.0,Indoor GNSS-free IMU+MAG only
+vehicle_100hz/4.csv,vehicle_100hz,1974.47,197456,0,13508,13508,197456,0.0,0.0,0.0,Cross-vehicle 100Hz IMU car benchmark (no ODOM)
