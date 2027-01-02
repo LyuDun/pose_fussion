@@ -501,10 +501,11 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
     const double sync_std = 0.08 * v_bar;  // 时间同步抖动噪声：静止为 0，运动时随速度线性增长
     const double D = dpl.Norm();
     const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.15) + 0.0015 * std::sqrt(std::max(0.0, dt));
-    const double loop_excess = std::max(0.0, dL - D);  // 往复折返路径中起止弦长抵消的航向耦合残余
+    const double loop_excess = std::max(0.0, dL - D);  // 往复折返路径中起止弦长抵消的航向/滑移耦合残余
     const double v_iso = 2.0 * eff_sg * eff_sg +
                          0.065 * 0.065 * dL +
-                         (0.035 * dL) * (0.035 * dL) +
+                         (0.015 * dL) * (0.015 * dL) +
+                         (0.022 * loop_excess) * (0.022 * loop_excess) +
                          (0.5 * eff_yaw_std * loop_excess) * (0.5 * eff_yaw_std * loop_excess) +
                          0.004 * 0.004 * dt +
                          sync_std * sync_std +
@@ -516,7 +517,8 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
     const double ux = dpl.x * invD, uy = dpl.y * invD;
     const double r_par = r.x * ux + r.y * uy;
     const double r_perp = -r.x * uy + r.y * ux;
-    const double v_par = v_iso + (odom_scale_std * D) * (odom_scale_std * D);
+    const double eff_scale_par = std::max(odom_scale_std, 0.035);
+    const double v_par = v_iso + (eff_scale_par * D) * (eff_scale_par * D);
     const double v_perp = v_iso + (eff_yaw_std * D) * (eff_yaw_std * D);
     return std::sqrt((r_par * r_par) / v_par + (r_perp * r_perp) / v_perp);
 }
@@ -748,7 +750,14 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double decay = std::exp(-dt_clean / std::max(10.0, options.rtk_cusum_tau_sec));
             cusum_cand = cusum_vec_ * decay + offset_vec;
             const double nrm = cusum_cand.Norm();
-            const double allow = options.rtk_cusum_k_time * dt_clean + options.rtk_cusum_k_dist * dL_clean;
+            double dist_allow = options.rtk_cusum_k_dist * dL_clean;
+            if (nrm > 1e-6 && dL_clean > 1e-6) {
+                const double inv_n = 1.0 / nrm;
+                const double d_par = std::fabs(dp_loc_g.x * cusum_cand.x + dp_loc_g.y * cusum_cand.y) * inv_n;
+                const double d_perp = std::sqrt(std::max(0.0, dL_clean * dL_clean - d_par * d_par));
+                dist_allow = std::hypot(options.rtk_cusum_k_dist * d_par, 0.012 * d_perp);
+            }
+            const double allow = options.rtk_cusum_k_time * dt_clean + dist_allow;
             if (nrm <= allow) {
                 cusum_cand = Vec2::Zero();
             } else {
@@ -808,7 +817,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double leak_n = leak_vec.Norm();
             const double drift_n = drift_vec.Norm();
             const double cusum_n = cusum_cand.Norm();
-            if (cusum_n > 1e-4 && leak_n >= 0.10 && leak_n <= 0.55 && drift_n > 0.25 &&
+            if (cusum_n > 1e-4 && leak_n >= 0.10 && leak_n <= 0.65 && drift_n > 0.25 &&
                 (leak_vec.x * drift_vec.x + leak_vec.y * drift_vec.y) > 0.75 * leak_n * drift_n &&
                 (leak_vec.x * cusum_cand.x + leak_vec.y * cusum_cand.y) > 0.75 * leak_n * cusum_n &&
                 leak_n <= drift_n + 0.08) {
@@ -844,11 +853,15 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double drift_proj = (off_norm > 0.05)
                                           ? ((streak_err_vec.x * offset_vec.x + streak_err_vec.y * offset_vec.y) / off_norm)
                                           : 0.0;
-            const double drift_away_th =
-                (is_static || dL_streak < 0.15)
-                    ? (slow_drift_active_ ? std::max(0.032, 1.0 * eff_sg)
-                                          : std::max(0.04, 1.2 * eff_sg))
-                    : std::max(0.08, 0.05 * dL_streak + 2.0 * eff_sg);
+            double drift_away_th = slow_drift_active_ ? std::max(0.032, 1.0 * eff_sg)
+                                                      : std::max(0.04, 1.2 * eff_sg);
+            if (!is_static && dL_streak >= 0.15 && off_norm > 0.05) {
+                const double inv_off = 1.0 / off_norm;
+                const double ux_o = offset_vec.x * inv_off, uy_o = offset_vec.y * inv_off;
+                const double d_par_s = std::fabs(dpl_streak.x * ux_o + dpl_streak.y * uy_o);
+                const double d_perp_s = std::sqrt(std::max(0.0, dL_streak * dL_streak - d_par_s * d_par_s));
+                drift_away_th += std::hypot(0.040 * d_par_s, 0.015 * d_perp_s);
+            }
             const bool still_drifting_away = (drift_proj > drift_away_th);
             if (z_step < 3.0 && z_cum < 2.8 && !still_drifting_away) {
                 ++consistent_step_streak_;
@@ -864,9 +877,14 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         last_raw_gnss_ = g_xy;
         last_raw_local_ = l_xy;
 
-        const bool recovery_ready =
-            (!is_static && dt_clean > 8.0 && consistent_step_streak_ >= 8 && (t - streak_anchor_time_) >= 8.0) ||
-            (is_static && dt_clean > 15.0 && consistent_step_streak_ >= 12 && (t - streak_anchor_time_) >= 12.0);
+        const double dL_streak_now = has_streak_ ? std::max(0.0, cum_path_len_ - streak_anchor_path_) : 0.0;
+        const bool moving_fast_recovery =
+            (!is_static && dL_streak_now >= 1.0 && dt_clean > 8.0 &&
+             consistent_step_streak_ >= 8 && (t - streak_anchor_time_) >= 8.0);
+        const bool slow_or_static_recovery =
+            ((is_static || dL_streak_now < 1.0) && dt_clean > 15.0 &&
+             consistent_step_streak_ >= 12 && (t - streak_anchor_time_) >= 12.0);
+        const bool recovery_ready = moving_fast_recovery || slow_or_static_recovery;
 
         if (recovery_ready) {
             smooth_recovery_until_ = t + options.rtk_recovery_blend_sec;
