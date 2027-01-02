@@ -85,7 +85,7 @@ class RIEKF {
 
     template <int M>
     bool ApplyUpdate(const Mat<M, 15>& H, const Mat<M, 1>& innov, const Mat<M, M>& R_mat,
-                     Mat<M, 1>* post_cov_diag_out = nullptr);
+                     Mat<M, 1>* post_cov_diag_out = nullptr, bool allow_pos_update = false);
 
     double current_time_ = 0.0;
     bool time_inited_ = false;

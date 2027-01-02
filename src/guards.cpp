@@ -499,9 +499,16 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
     const double eff_sg = std::max(0.03, gnss_xy_std);
     const double v_bar = (dt > 0.05) ? std::min(5.0, dL / dt) : 0.0;
     const double sync_std = 0.08 * v_bar;  // 时间同步抖动噪声：静止为 0，运动时随速度线性增长
-    const double v_iso = 2.0 * eff_sg * eff_sg + 0.035 * 0.035 * dL + 0.004 * 0.004 * dt +
-                         sync_std * sync_std + 0.030 * 0.030;
     const double D = dpl.Norm();
+    const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.15) + 0.0015 * std::sqrt(std::max(0.0, dt));
+    const double loop_excess = std::max(0.0, dL - D);  // 往复折返路径中起止弦长抵消的航向耦合残余
+    const double v_iso = 2.0 * eff_sg * eff_sg +
+                         0.065 * 0.065 * dL +
+                         (0.025 * dL) * (0.025 * dL) +
+                         (0.5 * eff_yaw_std * loop_excess) * (0.5 * eff_yaw_std * loop_excess) +
+                         0.004 * 0.004 * dt +
+                         sync_std * sync_std +
+                         0.035 * 0.035;
     if (D < 1e-4) {
         return r.Norm() / std::sqrt(v_iso);
     }
@@ -509,7 +516,6 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
     const double ux = dpl.x * invD, uy = dpl.y * invD;
     const double r_par = r.x * ux + r.y * uy;
     const double r_perp = -r.x * uy + r.y * ux;
-    const double eff_yaw_std = Clamp(yaw_std, 0.028, 0.15) + 0.0015 * std::sqrt(std::max(0.0, dt));
     const double v_par = v_iso + (odom_scale_std * D) * (odom_scale_std * D);
     const double v_perp = v_iso + (eff_yaw_std * D) * (eff_yaw_std * D);
     return std::sqrt((r_par * r_par) / v_par + (r_perp * r_perp) / v_perp);
@@ -521,14 +527,16 @@ void RtkConsistencyGuard::PushAnchor(double t, const Vec2& g_xy, const Vec2& l_x
     anchors_.push_back(Anchor(t, g_xy, l_xy, gp_xy, cum_path));
     if (anchors_.size() <= 20) return;
 
-    // 零堆分配对数稀疏化：保留 1s, 2s, 4s, ..., 260s 多时间尺度锚点
+    // 零堆分配对数稀疏化：静止锚点保留至 240s，运动锚点限制在 60s / 40m 以内
     Anchor kept[24];
     int n_kept = 0;
     const int n = anchors_.size();
     kept[n_kept++] = anchors_[n - 1];
     for (int i = n - 2; i >= 0 && n_kept < 20; --i) {
         const double age = t - anchors_[i].t;
-        if (age > 260.0) break;
+        const double dL_a = std::max(0.0, cum_path - anchors_[i].cum_path);
+        if (age > 240.0) break;
+        if (dL_a >= 0.10 && (age > 60.0 || dL_a > 40.0)) break;
         const double req_gap = std::max(1.0, 0.25 * age);
         if ((kept[n_kept - 1].t - anchors_[i].t) >= req_gap) {
             kept[n_kept++] = anchors_[i];
@@ -710,8 +718,9 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     for (int i = 0; i < anchors_.size(); ++i) {
         const Anchor& a = anchors_[i];
         const double dt_a = t - a.t;
-        if (dt_a < 0.15 || dt_a > 260.0) continue;
+        if (dt_a < 0.15 || dt_a > 240.0) continue;
         const double dL_a = std::max(0.0, cum_path_len_ - a.cum_path);
+        if (dL_a >= 0.10 && (dt_a > 45.0 || dL_a > 35.0)) continue;
         const Vec2 dpg_a = g_xy - a.gnss_xy;
         double z_a = 0.0;
         if (can_rotate) {
@@ -733,9 +742,10 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
 
     // 2) 白化 2D 矢量 Page-CUSUM（静止或轮速尺度收敛后启用，按 GNSS 精度自适应缩放）
     double z_cusum = 0.0;
+    Vec2 cusum_cand = Vec2::Zero();
     if ((odom_scale_std < 0.08 || is_static) && (can_rotate || (is_static && dL_clean < 0.05))) {
-        Vec2 cusum_cand = cusum_vec_;
-        if (dt_clean > 0.05 && (dt_clean < 5.0 || slow_drift_active_)) {
+        cusum_cand = cusum_vec_;
+        if (dt_clean > 0.05 && (dt_clean < 15.0 || slow_drift_active_)) {
             const double decay = std::exp(-dt_clean / std::max(10.0, options.rtk_cusum_tau_sec));
             cusum_cand = cusum_vec_ * decay + offset_vec;
             const double nrm = cusum_cand.Norm();
@@ -771,38 +781,23 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     // 干净锚点回滚：仅在累积慢漂确诊时抹除检测延迟期间被 EKF 吸收的泄漏偏移（依托连续 local_filter_）
     if (!rollback_done_this_episode_ && slow_drift_active_ && can_rotate &&
         odom_fresh_healthy && !anchors_.empty() &&
-        z_cusum >= 0.85 * options.rtk_glr_reject_sigma) {
+        z_cusum >= 1.0 * options.rtk_glr_reject_sigma) {
         int best_idx = -1;
         double best_score = -1.0;
         for (int i = 0; i < anchors_.size(); ++i) {
             const Anchor& a = anchors_[i];
             const double age = t - a.t;
-            if (age < 8.0 || age > 55.0) continue;
-            if (is_static && (cum_path_len_ - a.cum_path) >= 0.05) continue;
+            if (age < 8.0 || age > 40.0) continue;
             const double dL_a = std::max(0.0, cum_path_len_ - a.cum_path);
+            if (dL_a > 25.0) continue;
+            if (is_static && dL_a >= 0.05) continue;
             const Vec2 dpg_a = g_xy - a.gnss_xy;
             const Vec2 dpl_a = RotateLocalToGlobal(l_xy - a.local_xy);
             const double z_a = ComputeNormalizedSigma(dpg_a - dpl_a, dpl_a, dL_a, age,
                                                       eff_sg, eff_scale_std, yaw_std_rad);
-            if (z_a > best_score) {
+            if (z_a >= options.rtk_glr_soft_sigma && z_a > best_score) {
                 best_score = z_a;
                 best_idx = i;
-            }
-        }
-        if (best_idx < 0) {
-            double best_d = -1.0;
-            for (int i = 0; i < anchors_.size(); ++i) {
-                const Anchor& a = anchors_[i];
-                const double age = t - a.t;
-                if (age < 8.0 || age > 55.0) continue;
-                if (is_static && (cum_path_len_ - a.cum_path) >= 0.05) continue;
-                const Vec2 dpg_a = g_xy - a.gnss_xy;
-                const Vec2 dpl_a = RotateLocalToGlobal(l_xy - a.local_xy);
-                const double d = (dpg_a - dpl_a).Norm();
-                if (d > best_d) {
-                    best_d = d;
-                    best_idx = i;
-                }
             }
         }
         if (best_idx >= 0) {
@@ -813,8 +808,10 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const Vec2 drift_vec = (g_xy - ba.gnss_xy) - dpl_rb;
             const double leak_n = leak_vec.Norm();
             const double drift_n = drift_vec.Norm();
-            if (leak_n >= 0.08 && leak_n <= 0.85 && drift_n > 0.15 &&
-                (leak_vec.x * drift_vec.x + leak_vec.y * drift_vec.y) > 0.65 * leak_n * drift_n &&
+            const double cusum_n = cusum_cand.Norm();
+            if (cusum_n > 1e-4 && leak_n >= 0.10 && leak_n <= 0.55 && drift_n > 0.25 &&
+                (leak_vec.x * drift_vec.x + leak_vec.y * drift_vec.y) > 0.75 * leak_n * drift_n &&
+                (leak_vec.x * cusum_cand.x + leak_vec.y * cusum_cand.y) > 0.75 * leak_n * cusum_n &&
                 leak_n <= drift_n + 0.08) {
                 res.has_rollback = true;
                 res.rollback_pos_xy = p_clean_now;
@@ -848,7 +845,9 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double drift_proj = (off_norm > 0.05)
                                           ? ((streak_err_vec.x * offset_vec.x + streak_err_vec.y * offset_vec.y) / off_norm)
                                           : 0.0;
-            const bool still_drifting_away = (drift_proj > std::max(0.04, 1.2 * eff_sg));
+            const double drift_away_th = slow_drift_active_ ? std::max(0.032, 1.0 * eff_sg)
+                                                            : std::max(0.04, 1.2 * eff_sg);
+            const bool still_drifting_away = (drift_proj > drift_away_th);
             if (z_step < 3.0 && z_cum < 2.2 && !still_drifting_away) {
                 ++consistent_step_streak_;
             } else {
@@ -864,7 +863,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
         last_raw_local_ = l_xy;
 
         const bool recovery_ready =
-            (!is_static && dt_clean > 10.0 && consistent_step_streak_ >= 8 && (t - streak_anchor_time_) >= 8.0) ||
+            (!is_static && dt_clean > 8.0 && consistent_step_streak_ >= 8 && (t - streak_anchor_time_) >= 8.0) ||
             (is_static && dt_clean > 15.0 && consistent_step_streak_ >= 12 && (t - streak_anchor_time_) >= 12.0);
 
         if (recovery_ready) {

@@ -10,6 +10,7 @@ Suite C4: Dynamic moving cold-start (0s standstill!) + injected gyro bias
 
 import math
 import os
+import re
 import subprocess
 import sys
 import numpy as np
@@ -256,6 +257,15 @@ def eval_window_error(in_path, out, t0, t1, lever_arm=ANTENNA_POS, rec_window=15
     return (float(np.median(err_w)), float(np.percentile(err_w, 95)), float(err_w[-1]), float(err_w.max()), rec_jump)
 
 
+def eval_max_step_jump(out, row_start=0, row_end=None):
+    seg = out[row_start:row_end]
+    if len(seg) < 2:
+        return 0.0, 0.0
+    dxy = np.hypot(np.diff(seg[:, 0]), np.diff(seg[:, 1]))
+    dz = np.abs(np.diff(seg[:, 2]))
+    return float(dxy.max()), float(dz.max())
+
+
 def summarize(label, out, local_out=None, gnss_m=None, diag=""):
     fin = int(np.all(np.isfinite(out)))
     s = f"{label:28s} | fin={fin}"
@@ -270,10 +280,12 @@ def summarize(label, out, local_out=None, gnss_m=None, diag=""):
 
 
 def main():
+    suite_a_diags = {}
     print("================ SUITE A: ALL 15 CLEAN DATASETS (0s DYNAMIC INIT) ================")
     for ds in SHENZHEN_GNSS:
         ip = os.path.join(DATA_DIR, ds)
         op, lop, diag = run_case(ip, f"A_{ds}", local_out_name=f"A_{ds}.local")
+        suite_a_diags[ds] = diag
         summarize(ds, load_output(op), load_output(lop), eval_gnss_metrics(ip, load_output(op)), diag)
 
     for ds in CROSS_VEHICLE:
@@ -450,6 +462,52 @@ def main():
             _, _, _, imu, _ = parse_clean(ip)
             eff_skip = find_post_lock_row(ip, 1.5, after_time=imu[0][1] + skip_s)
         summarize(label, out, None, eval_gnss_metrics(ip, out, lever_arm=lever, skip_rows_before=eff_skip), diag)
+
+    print("\n================ SUITE G: P0 FIELD REGRESSION GUARDS ================")
+    guards_failed = 0
+
+    def check_jump(name, path, max_dxy_lim, max_dz_lim, row_start=0, row_end=None):
+        nonlocal guards_failed
+        if not os.path.exists(path):
+            print(f"[FAIL] {name:34s} | missing file: {path}")
+            guards_failed += 1
+            return
+        dxy, dz = eval_max_step_jump(load_output(path), row_start, row_end)
+        ok = (dxy < max_dxy_lim) and (dz < max_dz_lim)
+        if not ok:
+            guards_failed += 1
+        tag = "PASS" if ok else "FAIL"
+        print(f"[{tag}] {name:34s} | max_dxy={dxy:.4f}m (<{max_dxy_lim:.2f}) | max_dz={dz:.4f}m (<{max_dz_lim:.2f})")
+
+    check_jump("A_6-25-2.txt.local (5945s DR)", os.path.join(SCRATCH_OUT, "A_6-25-2.txt.local"), 0.05, 0.05)
+    check_jump("B_6-24-2 no-gnss (global)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.txt"), 0.05, 0.05)
+    check_jump("B_6-24-2 no-gnss (local)", os.path.join(SCRATCH_OUT, "B_6_24_2_no_gnss__DR_only_.local"), 0.05, 0.05)
+
+    _, _, _, imu_624, _ = parse_clean(os.path.join(DATA_DIR, "6-24-2.txt"))
+    imu_t_624 = np.array([x[1] for x in imu_624])
+    imu_i_624 = np.array([x[0] for x in imu_624])
+    bo_mask = (imu_t_624 >= 605.0) & (imu_t_624 <= 1195.0)
+    bo_r0, bo_r1 = int(imu_i_624[bo_mask][0]), int(imu_i_624[bo_mask][-1]) + 1
+    check_jump("C1_6-24-2 600s BO interior", os.path.join(SCRATCH_OUT, "C1_6_24_2_600s_BO.txt"), 0.10, 0.10, bo_r0, bo_r1)
+    check_jump("A_6-6-6.txt (indoor GNSS-free)", os.path.join(SCRATCH_OUT, "A_6-6-6.txt"), 0.05, 0.05)
+
+    rb_bad = []
+    for ds in SHENZHEN_GNSS:
+        m = re.search(r"rb=(\d+)", suite_a_diags.get(ds, ""))
+        rb = int(m.group(1)) if m else 0
+        # 6-21-3.txt 在 t_rel=2604..2652s 静止 (vx=0, vw=0) 期间存在真实 -0.63m RTK 跳移，允许 rb<=1
+        lim = 1 if ds == "6-21-3.txt" else 0
+        if rb > lim:
+            rb_bad.append((ds, rb))
+    if not rb_bad:
+        print(f"[PASS] {'Suite A clean RTK rollbacks':34s} | rb=0 on 9 clean logs (6-21-3 true-pos <=1)")
+    else:
+        guards_failed += 1
+        print(f"[FAIL] {'Suite A clean RTK rollbacks':34s} | exceeded: {rb_bad}")
+
+    if guards_failed > 0:
+        print(f"SUITE G FAILED: {guards_failed} guard(s) violated")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -92,7 +92,7 @@ inline void AddBlock3x3(double* out, int r0, int c0, const double* T, int tc0, d
 
 template <int M>
 bool RIEKF::ApplyUpdate(const Mat<M, 15>& H, const Mat<M, 1>& innov, const Mat<M, M>& R_mat,
-                        Mat<M, 1>* post_cov_diag_out) {
+                        Mat<M, 1>* post_cov_diag_out, bool allow_pos_update) {
     // 1) 提取 H 的非零列索引（通常仅 3~6 列，避免无效乘零）
     int nz[15];
     int n_nz = 0;
@@ -134,7 +134,14 @@ bool RIEKF::ApplyUpdate(const Mat<M, 15>& H, const Mat<M, 1>& innov, const Mat<M
     Mat<M, M> S_inv;
     if (!InvertSmall<M>(S, S_inv, 1e-18)) return false;
 
-    const Mat<15, M> K = PHt * S_inv;
+    Mat<15, M> K = PHt * S_inv;
+    if (!allow_pos_update) {
+        for (int m = 0; m < M; ++m) {
+            K(6, m) = 0.0;
+            K(7, m) = 0.0;
+            K(8, m) = 0.0;
+        }
+    }
     const Vec15 dx = K * innov;
     if (!K.AllFinite() || !dx.AllFinite()) return false;
 
@@ -688,7 +695,7 @@ bool RIEKF::ObserveGps(const Vec3& z_ant_enu, double t, const Vec3& lever_arm,
     }
 
     Mat<3, 1> post_cov_diag;
-    if (!ApplyUpdate<3>(H, innov, R_mat, &post_cov_diag)) return false;
+    if (!ApplyUpdate<3>(H, innov, R_mat, &post_cov_diag, true)) return false;
 
     gnss_reject_streak_ = 0;
     last_gnss_accept_time_ = t;
