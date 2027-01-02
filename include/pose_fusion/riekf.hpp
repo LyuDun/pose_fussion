@@ -19,10 +19,11 @@ class RIEKF {
               const Vec3& gravity, const SO3& init_R, bool has_initial_yaw,
               double rp_std_deg = 10.0);
 
-    bool Predict(const ImuData& imu);
-    bool ObserveGravity(const Vec3& raw_acce, const Vec3& omega);
+    bool Predict(const ImuData& imu, double odom_lin_accel_x = 0.0);
+    bool ObserveGravity(const Vec3& raw_acce, const Vec3& omega, double odom_lin_accel_x = 0.0);
     bool ObserveWheelSpeed(const OdomData& odom, double odom_scale = 1.0,
-                           double extra_noise_scale = 1.0, bool allow_adapt = true);
+                           double extra_noise_scale = 1.0, bool allow_adapt = true,
+                           const Vec3& odom_lever_arm = Vec3::Zero());
     bool ObserveNonHolonomic(double lat_noise, double vert_noise);
     bool ObserveZeroVelocity();
     bool ObserveZeroAngularRate(const Vec3& raw_gyro);
@@ -30,6 +31,9 @@ class RIEKF {
                     bool is_float, double max_expected_speed,
                     double extra_noise_scale = 1.0, bool allow_adapt = true,
                     double max_pos_step = -1.0, bool yaw_locked = true);
+    bool ObserveGnssVel(const Vec3& vel_enu, const Vec3& lever_arm, bool is_float,
+                        double vel_std_xy = -1.0, double extra_noise_scale = 1.0,
+                        bool allow_adapt = true, bool yaw_locked = true);
     bool ObserveHeading(double heading_rad, double heading_noise,
                         double max_innov_rad = kPi, bool adapt_mag_noise = false);
     bool ObserveMag(const Vec3& raw_mag, const Vec3& hard_iron_bias,
@@ -37,6 +41,7 @@ class RIEKF {
 
     void SnapYaw(double new_yaw_rad, double new_yaw_std = 0.15);
     void ResetPosVel(const Vec3& new_p, const Vec3& new_v);
+    void CorrectPosXY(const Vec2& new_xy);
     void SetImuNoise(double gyro_var, double acce_var) {
         options_.gyro_var = gyro_var;
         options_.acce_var = acce_var;
@@ -68,10 +73,12 @@ class RIEKF {
     double GetEstImuDt() const { return est_imu_dt_; }
     double GetGyroVar() const { return options_.gyro_var; }
     double GetAcceVar() const { return options_.acce_var; }
+    bool IsShocked() const { return current_time_ < shock_until_; }
     const FilterOptions& Options() const { return options_; }
 
    private:
     void ResetAdaptiveNoises(const FilterOptions& options);
+    void SanitizeCovariance();
 
     static void UpdateAdaptiveVar(double& var, double post_resid, double post_cov_diag,
                                   double alpha, double min_std, double max_std);
@@ -97,8 +104,16 @@ class RIEKF {
 
     Vec3 r_gnss_fix_{0.08 * 0.08, 0.08 * 0.08, 0.15 * 0.15};
     Vec3 r_gnss_flt_{0.80 * 0.80, 0.80 * 0.80, 1.50 * 1.50};
+    double r_gnss_vel_ = 0.15 * 0.15;
     double r_odom_vx_ = 0.10 * 0.10;
     double r_mag_ = 0.35 * 0.35;
+
+    bool has_prev_imu_step_ = false;
+    Vec3 prev_dtheta_;
+    Vec3 prev_dv_b_;
+    Vec3 prev_raw_acce_;
+    Vec3 prev_raw_gyro_;
+    double shock_until_ = -1e9;
 
     bool first_gnss_ = true;
     int gnss_reject_streak_ = 0;

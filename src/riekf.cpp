@@ -9,10 +9,37 @@ void RIEKF::ResetAdaptiveNoises(const FilterOptions& options) {
     r_gnss_flt_ = Vec3(options.gnss_float_pos_noise * options.gnss_float_pos_noise,
                        options.gnss_float_pos_noise * options.gnss_float_pos_noise,
                        options.gnss_float_height_noise * options.gnss_float_height_noise);
+    r_gnss_vel_ = options.gnss_vel_noise * options.gnss_vel_noise;
     r_odom_vx_ = options.odom_var * options.odom_var;
     r_mag_ = options.mag_noise * options.mag_noise;
     est_imu_dt_ = options.imu_dt;
     imu_dt_inited_ = false;
+}
+
+void RIEKF::SanitizeCovariance() {
+    static constexpr double kMinDiag[15] = {
+        1e-10, 1e-10, 1e-10, 1e-10, 1e-10, 1e-10, 1e-10, 1e-10, 1e-10,
+        1e-12, 1e-12, 1e-12, 1e-12, 1e-12, 1e-12
+    };
+    static constexpr double kMaxDiag[15] = {
+        4.0, 4.0, 4.0, 100.0, 100.0, 100.0, 1e6, 1e6, 1e6,
+        0.25, 0.25, 0.25, 4.0, 4.0, 4.0
+    };
+    for (int i = 0; i < 15; ++i) {
+        if (!std::isfinite(cov_(i, i))) cov_(i, i) = kMinDiag[i];
+        cov_(i, i) = Clamp(cov_(i, i), kMinDiag[i], kMaxDiag[i]);
+    }
+    for (int r = 0; r < 15; ++r) {
+        const double sr = std::sqrt(cov_(r, r));
+        for (int c = r + 1; c < 15; ++c) {
+            const double max_off = 0.99 * sr * std::sqrt(cov_(c, c));
+            double v = 0.5 * (cov_(r, c) + cov_(c, r));
+            if (!std::isfinite(v)) v = 0.0;
+            v = Clamp(v, -max_off, max_off);
+            cov_(r, c) = v;
+            cov_(c, r) = v;
+        }
+    }
 }
 
 void RIEKF::UpdateAdaptiveVar(double& var, double post_resid, double post_cov_diag,
@@ -155,13 +182,14 @@ bool RIEKF::ApplyUpdate(const Mat<M, 15>& H, const Mat<M, 1>& innov, const Mat<M
         bg_.y = Clamp(bg_.y + dx(10, 0), -0.5, 0.5);
         bg_.z = Clamp(bg_.z + dx(11, 0), -0.5, 0.5);
     }
-    if (options_.update_bias_acce) {
+    if (options_.update_bias_acce && current_time_ >= shock_until_) {
         ba_.x = Clamp(ba_.x + dx(12, 0), -2.0, 2.0);
         ba_.y = Clamp(ba_.y + dx(13, 0), -2.0, 2.0);
         ba_.z = Clamp(ba_.z + dx(14, 0), -2.0, 2.0);
     }
 
     cov_ = new_cov;
+    SanitizeCovariance();
 
     if (post_cov_diag_out) {
         for (int m = 0; m < M; ++m) {
@@ -212,9 +240,15 @@ void RIEKF::Init(const FilterOptions& options, const Vec3& init_bg, const Vec3& 
     time_inited_ = false;
     gnss_reject_streak_ = 0;
     has_gnss_accept_time_ = false;
+    has_prev_imu_step_ = false;
+    prev_dtheta_.SetZero();
+    prev_dv_b_.SetZero();
+    prev_raw_acce_.SetZero();
+    prev_raw_gyro_.SetZero();
+    shock_until_ = -1e9;
 }
 
-bool RIEKF::Predict(const ImuData& imu) {
+bool RIEKF::Predict(const ImuData& imu, double odom_lin_accel_x) {
     if (!time_inited_) {
         current_time_ = imu.t;
         time_inited_ = true;
@@ -246,14 +280,53 @@ bool RIEKF::Predict(const ImuData& imu) {
     const Vec3 acce_b = imu.acce - ba_;
     last_gyro_unbiased_ = omega;
 
+    // 饱和 / 剧烈机械冲击检测（冻结加计零偏学习并临时膨胀过程噪声）
+    const bool is_clip = (std::fabs(imu.acce.x) > options_.imu_clip_acce_thresh) ||
+                         (std::fabs(imu.acce.y) > options_.imu_clip_acce_thresh) ||
+                         (std::fabs(imu.acce.z) > options_.imu_clip_acce_thresh) ||
+                         (imu.acce.Norm() > 85.0);
+    const bool is_shock = is_clip || (has_prev_imu_step_ && dt < 0.2 &&
+                                      ((imu.acce - prev_raw_acce_).Norm() > options_.imu_shock_da_thresh ||
+                                       (imu.gyro - prev_raw_gyro_).Norm() > options_.imu_shock_dg_thresh));
+    if (is_shock) {
+        shock_until_ = std::max(shock_until_, imu.t + 0.5);
+    }
+
     const SO3 R_old = R_;
     const Vec3 v_old = v_;
     const Vec3 p_old = p_;
 
-    const SO3 new_R = R_old * SO3::Exp(omega * dt);
-    const Vec3 a_w = 0.5 * (R_old * acce_b + new_R * acce_b) + g_;
-    const Vec3 new_v = v_old + a_w * dt;
-    const Vec3 new_p = p_old + v_old * dt + a_w * (0.5 * dt * dt);
+    // 二阶圆锥误差 (Coning) 与划桨误差 (Sculling) 补偿积分（饱和/冲击时抑制虚假过载积分）
+    Vec3 acce_eff = acce_b;
+    if (is_clip) {
+        // 加速度计量程饱和时禁止积分虚假过载，保持等速滑行由轮速/GNSS锚定
+        acce_eff = -(R_old.Inverse() * g_);
+    } else if (is_shock) {
+        const Vec3 a_lin = R_old * acce_b + g_;
+        const double a_lin_n = a_lin.Norm();
+        if (a_lin_n > 25.0) {
+            acce_eff = R_old.Inverse() * (a_lin * (25.0 / a_lin_n) - g_);
+        }
+    }
+    const Vec3 dtheta = omega * dt;
+    const Vec3 dv_b = acce_eff * dt;
+    SO3 new_R;
+    Vec3 new_v;
+    Vec3 new_p;
+    if (has_prev_imu_step_ && dt < 0.1 && !is_shock) {
+        const Vec3 dtheta_eff = dtheta + prev_dtheta_.Cross(dtheta) * (1.0 / 12.0);
+        const Vec3 dv_b_eff = dv_b + dtheta.Cross(dv_b) * 0.5 +
+                              (prev_dtheta_.Cross(dv_b) + prev_dv_b_.Cross(dtheta)) * (1.0 / 12.0);
+        new_R = R_old * SO3::Exp(dtheta_eff);
+        const Vec3 dv_w = R_old * dv_b_eff + g_ * dt;
+        new_v = v_old + dv_w;
+        new_p = p_old + v_old * dt + dv_w * (0.5 * dt);
+    } else {
+        new_R = R_old * SO3::Exp(dtheta);
+        const Vec3 a_w = 0.5 * (R_old * acce_eff + new_R * acce_eff) + g_;
+        new_v = v_old + a_w * dt;
+        new_p = p_old + v_old * dt + a_w * (0.5 * dt * dt);
+    }
     if (!new_v.AllFinite() || !new_p.AllFinite()) {
         current_time_ = imu.t;
         return false;
@@ -275,8 +348,9 @@ bool RIEKF::Predict(const ImuData& imu) {
     const Mat3 F24 = Rm * -h;
 
     // 合并过程噪声: Phi*(P + Qc*dt)*Phi^T（仅一次稀疏夹心乘法，且无 ||p||^2 噪声泄漏）
-    const double sg2_dt = options_.gyro_var * options_.gyro_var * dt;
-    const double sa2_dt = options_.acce_var * options_.acce_var * dt;
+    const double shock_scale = is_shock ? 4.0 : 1.0;
+    const double sg2_dt = options_.gyro_var * options_.gyro_var * dt * shock_scale;
+    const double sa2_dt = options_.acce_var * options_.acce_var * dt * shock_scale;
     const double sbg2_dt = options_.bias_gyro_var * options_.bias_gyro_var * dt;
     const double sba2_dt = options_.bias_acce_var * options_.bias_acce_var * dt;
 
@@ -357,20 +431,30 @@ bool RIEKF::Predict(const ImuData& imu) {
     v_ = new_v;
     p_ = new_p;
     cov_ = new_cov;
+    SanitizeCovariance();
     current_time_ = imu.t;
 
-    if (options_.enable_gravity_update) {
-        ObserveGravity(imu.acce, omega);
+    if (!is_shock) {
+        prev_dtheta_ = dtheta;
+        prev_dv_b_ = dv_b;
+        prev_raw_acce_ = imu.acce;
+        prev_raw_gyro_ = imu.gyro;
+        has_prev_imu_step_ = true;
+    }
+
+    if (options_.enable_gravity_update && imu.t >= shock_until_) {
+        ObserveGravity(imu.acce, omega, odom_lin_accel_x);
     }
     return true;
 }
 
-bool RIEKF::ObserveGravity(const Vec3& raw_acce, const Vec3& omega) {
+bool RIEKF::ObserveGravity(const Vec3& raw_acce, const Vec3& omega, double odom_lin_accel_x) {
     const double g_norm = g_.Norm();
     if (g_norm < 1.0) return false;
 
     const Vec3 v_b = R_.Inverse() * v_;
-    const Vec3 accel = raw_acce - ba_ - omega.Cross(v_b);
+    const Vec3 accel = raw_acce - ba_ - omega.Cross(v_b) -
+                       Vec3(Clamp(odom_lin_accel_x, -3.0, 3.0), 0.0, 0.0);
     const double a_norm = accel.Norm();
     const double a_err = std::fabs(a_norm - g_norm);
     if (a_norm < 1.0 || a_err > options_.gravity_max_acc_err || omega.Norm() > options_.gravity_max_gyro) {
@@ -395,13 +479,17 @@ bool RIEKF::ObserveGravity(const Vec3& raw_acce, const Vec3& omega) {
 }
 
 bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
-                              double extra_noise_scale, bool allow_adapt) {
+                              double extra_noise_scale, bool allow_adapt,
+                              const Vec3& odom_lever_arm) {
     const Vec3 z_vb(odom_scale * odom.vx, 0.0, 0.0);
-    const Vec3 v_b = R_.Inverse() * v_;
+    const Vec3 v_b = R_.Inverse() * v_ + last_gyro_unbiased_.Cross(odom_lever_arm);
     const Vec3 innov_v = z_vb - v_b;
 
     Mat3x15 H;
     H.SetBlock(0, 3, R_.Matrix().Transpose());
+    if (odom_lever_arm.SquaredNorm() > 1e-8) {
+        H.SetBlock(0, 9, SO3::Hat(odom_lever_arm));
+    }
 
     const double ns = std::max(1.0, extra_noise_scale);
     const double ns2 = ns * ns;
@@ -433,7 +521,7 @@ bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
 
     if (options_.enable_adaptive_noise && allow_adapt && !huber_scaled && ns <= 1.05 &&
         std::fabs(odom.vx) > 0.05) {
-        const Vec3 post_vb = R_.Inverse() * v_;
+        const Vec3 post_vb = R_.Inverse() * v_ + last_gyro_unbiased_.Cross(odom_lever_arm);
         UpdateAdaptiveVar(r_odom_vx_, z_vb.x - post_vb.x, post_cov_diag(0, 0),
                           options_.adaptive_alpha_odom,
                           options_.odom_vx_std_min, options_.odom_vx_std_max);
@@ -621,6 +709,67 @@ bool RIEKF::ObserveGps(const Vec3& z_ant_enu, double t, const Vec3& lever_arm,
     return true;
 }
 
+bool RIEKF::ObserveGnssVel(const Vec3& vel_enu, const Vec3& lever_arm, bool is_float,
+                           double vel_std_xy, double extra_noise_scale,
+                           bool allow_adapt, bool yaw_locked) {
+    if (!vel_enu.AllFinite()) return false;
+
+    const Vec3 v_ant_pred = v_ + R_ * last_gyro_unbiased_.Cross(lever_arm);
+    const Vec3 innov_v = vel_enu - v_ant_pred;
+
+    Mat3x15 H;
+    if (yaw_locked) {
+        H.SetBlock(0, 0, SO3::Hat(v_ant_pred) * -1.0);
+    }
+    H.SetBlock(0, 3, Mat3::Identity());
+    if (lever_arm.SquaredNorm() > 1e-8) {
+        H.SetBlock(0, 9, R_.Matrix() * SO3::Hat(lever_arm));
+    }
+
+    const bool use_custom_std = (vel_std_xy > 0.0 && std::isfinite(vel_std_xy));
+    const double eff_std = use_custom_std ? vel_std_xy : std::sqrt(r_gnss_vel_);
+    const double ns = std::max(1.0, extra_noise_scale) * (is_float ? 3.0 : 1.0);
+    const double sxy = eff_std * ns;
+    const double sz = std::max(0.50, 3.0 * eff_std) * ns;
+    Mat3 R_mat;
+    R_mat(0, 0) = sxy * sxy;
+    R_mat(1, 1) = sxy * sxy;
+    R_mat(2, 2) = sz * sz;
+
+    Mat<3, 1> innov;
+    innov(0, 0) = innov_v.x;
+    innov(1, 0) = innov_v.y;
+    innov(2, 0) = innov_v.z;
+
+    const Mat15x3 PHt = cov_ * H.Transpose();
+    const Mat3 S = H * PHt + R_mat;
+    Mat3 S_inv;
+    if (!S.AllFinite() || !Invert3(S, S_inv, 1e-18)) return false;
+
+    const double d2 = (innov.Transpose() * (S_inv * innov))(0, 0);
+    if (!std::isfinite(d2) || d2 > 64.0) return false;
+
+    bool huber_scaled = false;
+    if (d2 > 16.0) {
+        R_mat *= std::min(10.0, std::sqrt(d2 / 16.0));
+        huber_scaled = true;
+    }
+
+    Mat<3, 1> post_cov_diag;
+    if (!ApplyUpdate<3>(H, innov, R_mat, &post_cov_diag)) return false;
+
+    if (options_.enable_adaptive_noise && allow_adapt && !huber_scaled && !is_float &&
+        !use_custom_std && extra_noise_scale <= 1.05) {
+        const Vec3 post_v_ant = v_ + R_ * last_gyro_unbiased_.Cross(lever_arm);
+        const Vec3 pr = vel_enu - post_v_ant;
+        const double resid_xy = std::sqrt(0.5 * (pr.x * pr.x + pr.y * pr.y));
+        const double pcov_xy = 0.5 * (post_cov_diag(0, 0) + post_cov_diag(1, 0));
+        UpdateAdaptiveVar(r_gnss_vel_, resid_xy, pcov_xy, options_.adaptive_alpha_gnss,
+                          options_.gnss_vel_std_min, options_.gnss_vel_std_max);
+    }
+    return true;
+}
+
 bool RIEKF::ObserveHeading(double heading_rad, double heading_noise,
                            double max_innov_rad, bool adapt_mag_noise) {
     if (!std::isfinite(heading_rad) || !std::isfinite(heading_noise) || heading_noise <= 1e-6) {
@@ -696,6 +845,16 @@ void RIEKF::ResetPosVel(const Vec3& new_p, const Vec3& new_v) {
     cov_.SetBlock(0, 3, Mat3::Zero());
     cov_.SetBlock(6, 0, Mat3::Zero());
     cov_.SetBlock(0, 6, Mat3::Zero());
+    SanitizeCovariance();
+}
+
+void RIEKF::CorrectPosXY(const Vec2& new_xy) {
+    if (!new_xy.AllFinite()) return;
+    p_.x = new_xy.x;
+    p_.y = new_xy.y;
+    cov_(6, 6) = std::max(cov_(6, 6), 0.04);
+    cov_(7, 7) = std::max(cov_(7, 7), 0.04);
+    SanitizeCovariance();
 }
 
 }  // namespace pose_fusion

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -41,6 +42,21 @@ int main(int argc, char** argv) {
 
     bool has_wheel_lock = false;
     double lock_t0 = 0.0, lock_t1 = 0.0;
+
+    bool has_inj_delay = false;
+    double inj_delay_sec = 0.0;
+    struct DelayedGnssRec {
+        double t;
+        int st;
+        double lat, lon, alt;
+    };
+    std::deque<DelayedGnssRec> gnss_delay_q;
+
+    bool has_inj_mount_yaw = false;
+    double inj_mount_yaw_rad = 0.0;
+
+    bool has_inj_shock = false;
+    double shock_t0 = 0.0, shock_t1 = 0.0;
 
     bool sim_gnss_vel = false;
     bool has_clean_gnss_prev = false;
@@ -109,6 +125,22 @@ int main(int argc, char** argv) {
             has_wheel_lock = true;
             lock_t0 = std::atof(argv[++i]);
             lock_t1 = std::atof(argv[++i]);
+        } else if (arg == "--gnss-delay" && i + 1 < argc) {
+            cfg.gnss_delay_sec = std::atof(argv[++i]);
+        } else if (arg == "--auto-gnss-delay") {
+            cfg.auto_calibrate_gnss_delay = true;
+        } else if (arg == "--imu-mount-yaw" && i + 1 < argc) {
+            cfg.imu_mount_yaw_rad = std::atof(argv[++i]) * pose_fusion::kDeg2Rad;
+        } else if (arg == "--inject-gnss-delay" && i + 1 < argc) {
+            has_inj_delay = true;
+            inj_delay_sec = std::atof(argv[++i]);
+        } else if (arg == "--inject-imu-mount-yaw" && i + 1 < argc) {
+            has_inj_mount_yaw = true;
+            inj_mount_yaw_rad = std::atof(argv[++i]) * pose_fusion::kDeg2Rad;
+        } else if (arg == "--inject-imu-shock" && i + 2 < argc) {
+            has_inj_shock = true;
+            shock_t0 = std::atof(argv[++i]);
+            shock_t1 = std::atof(argv[++i]);
         } else if (arg == "--sim-gnss-vel") {
             sim_gnss_vel = true;
         } else if (arg == "--local-out" && i + 1 < argc) {
@@ -165,9 +197,17 @@ int main(int argc, char** argv) {
                 if (!has_t0) { t_first = t; has_t0 = true; }
                 t_last = t;
                 if (t >= t_first + skip_sec) {
-                    const pose_fusion::ImuData d(
-                        t, pose_fusion::Vec3(gx + bias_gx, gy + bias_gy, gz + bias_gz),
-                        pose_fusion::Vec3(ax, ay, az));
+                    pose_fusion::Vec3 gvec(gx + bias_gx, gy + bias_gy, gz + bias_gz);
+                    pose_fusion::Vec3 avec(ax, ay, az);
+                    if (has_inj_mount_yaw) {
+                        const pose_fusion::SO3 R_mb = pose_fusion::SO3::RotZ(-inj_mount_yaw_rad);
+                        gvec = R_mb * gvec;
+                        avec = R_mb * avec;
+                    }
+                    if (has_inj_shock && t >= shock_t0 && t <= shock_t1) {
+                        avec.x += 90.0;
+                    }
+                    const pose_fusion::ImuData d(t, gvec, avec);
                     if (bench_mode) {
                         const auto t0 = std::chrono::steady_clock::now();
                         engine.ProcessImu(d);
@@ -250,6 +290,28 @@ int main(int argc, char** argv) {
                         lat += (mp_amp * std::cos(2.0 * pose_fusion::kPi * phase / 5.5)) / 111194.9266;
                         lon += (mp_amp * std::sin(2.0 * pose_fusion::kPi * phase / 4.0)) /
                                (111194.9266 * std::max(0.1, std::cos(lat_rad)));
+                    }
+                    if (has_inj_delay && inj_delay_sec > 0.0) {
+                        gnss_delay_q.push_back(DelayedGnssRec{t, st, lat, lon, alt});
+                        const double target_t = t - inj_delay_sec;
+                        while (gnss_delay_q.size() > 1 && gnss_delay_q[1].t <= target_t) {
+                            gnss_delay_q.pop_front();
+                        }
+                        if (gnss_delay_q.size() >= 2 && gnss_delay_q[0].t <= target_t &&
+                            gnss_delay_q[1].t > target_t &&
+                            gnss_delay_q[0].st == gnss_delay_q[1].st) {
+                            const double a = (target_t - gnss_delay_q[0].t) /
+                                             (gnss_delay_q[1].t - gnss_delay_q[0].t);
+                            st = gnss_delay_q[0].st;
+                            lat = gnss_delay_q[0].lat + a * (gnss_delay_q[1].lat - gnss_delay_q[0].lat);
+                            lon = gnss_delay_q[0].lon + a * (gnss_delay_q[1].lon - gnss_delay_q[0].lon);
+                            alt = gnss_delay_q[0].alt + a * (gnss_delay_q[1].alt - gnss_delay_q[0].alt);
+                        } else if (gnss_delay_q.front().t <= target_t) {
+                            st = gnss_delay_q.front().st;
+                            lat = gnss_delay_q.front().lat;
+                            lon = gnss_delay_q.front().lon;
+                            alt = gnss_delay_q.front().alt;
+                        }
                     }
                     pose_fusion::GnssData d(t, st, lat, lon, alt);
                     d.has_vel = has_vel;
@@ -343,11 +405,15 @@ int main(int argc, char** argv) {
     }
     std::printf("diag mode=%d yaw_lock=%d dt=%.4fs odom_scale=%.3f gnss_std=%.3fm odom_std=%.3fm/s "
                 "mag_std=%.3frad max_spd=%.2fm/s rtk_hdg=%d mag_dist=%d "
-                "lever=(%.3f,%.3f)[%d] imu_q=(%.3f,%.3f) slip=%d cusum=%.3f\n",
+                "lever=(%.3f,%.3f)[%d] imu_q=(%.3f,%.3f) slip=%d cusum=%.3f "
+                "td=%.3fs odo_l=(%.3f,%.3f) m_yaw=%.2fd gsf=%d rb=%d\n",
                 static_cast<int>(h.mode), h.yaw_locked ? 1 : 0, h.est_imu_dt, h.odom_scale,
                 h.est_gnss_xy_std, h.est_odom_vx_std, h.est_mag_std, h.observed_max_speed,
                 h.rtk_heading_count, h.mag_disturbed ? 1 : 0,
                 h.est_lever_arm.x, h.est_lever_arm.y, h.lever_arm_updates,
-                h.est_gyro_var, h.est_acce_var, h.wheel_slipping ? 1 : 0, h.rtk_cusum_norm);
+                h.est_gyro_var, h.est_acce_var, h.wheel_slipping ? 1 : 0, h.rtk_cusum_norm,
+                h.est_gnss_delay, h.est_odom_lever_arm.x, h.est_odom_lever_arm.y,
+                h.est_imu_mount_yaw * pose_fusion::kRad2Deg,
+                h.gsf_yaw_valid ? 1 : 0, h.rtk_rollbacks);
     return 0;
 }

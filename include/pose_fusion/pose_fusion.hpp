@@ -42,11 +42,24 @@ class PoseFusion {
         config_ = config;
         options_.max_robot_speed = config_.max_robot_speed;
         lever_cal_.Configure(config_.gnss_lever_arm, options_.lever_arm_prior_std);
+        delay_cal_.Configure(config_.gnss_delay_sec);
+        odom_ext_cal_.Configure(config_.odom_lever_arm, config_.imu_mount_yaw_rad);
     }
 
    private:
+    struct StateSnapshot {
+        double t = 0.0;
+        Vec3 p;
+        Vec3 v;
+        SO3 R;
+        StateSnapshot() = default;
+        StateSnapshot(double t_, const Vec3& p_, const Vec3& v_, const SO3& R_)
+            : t(t_), p(p_), v(v_), R(R_) {}
+    };
+
     void DynamicInit(const ImuData& first_imu);
     void UpdateMode(double t_now);
+    bool LookupDelayedState(double t_query, Vec3& p_out, Vec3& v_out, SO3& R_out) const;
 
     Config config_;
     FilterOptions options_;
@@ -65,6 +78,10 @@ class PoseFusion {
     StaticDetector static_detector_;
     LeverArmCalibrator lever_cal_;
     ImuNoiseCalibrator imu_noise_cal_;
+    GnssDelayEstimator delay_cal_;
+    OdomExtrinsicCalibrator odom_ext_cal_;
+    EkfGsfYaw gsf_yaw_;
+    RingBuf<StateSnapshot, 64> state_hist_;
 
     bool inited_ = false;
     bool yaw_locked_ = false;
@@ -72,6 +89,14 @@ class PoseFusion {
     bool has_gnss_fix_time_ = false;
     double init_time_ = 0.0;
     double last_gnss_fix_time_ = 0.0;
+    bool has_prev_gsf_gnss_ = false;
+    double prev_gsf_t_ = 0.0;
+    Vec2 prev_gsf_body_xy_;
+    int gsf_diverge_streak_ = 0;
+    bool has_prev_delay_gnss_ = false;
+    double prev_delay_t_ = 0.0;
+    Vec2 prev_delay_raw_body_xy_;
+    Vec2 prev_delay_odom_v_xy_;
 
     bool last_imu_valid_ = false;
     double last_imu_time_ = 0.0;

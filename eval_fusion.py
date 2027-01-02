@@ -430,6 +430,27 @@ def main():
         out = load_output(op)
         summarize(label, out, None, eval_gnss_metrics(ip, out), diag)
 
+    print("\n================ SUITE F: OPEN-SOURCE ENHANCEMENTS (DELAY/DOPPLER/MOUNT/SHOCK/GSF) ================")
+    ext_cases = [
+        ("4.txt  +150ms GNSS delay", "4.txt", ["--inject-gnss-delay", "0.15", "--gnss-delay", "0.15", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
+        ("6-24-2 +150ms auto-delay", "6-24-2.txt", ["--inject-gnss-delay", "0.15", "--auto-gnss-delay"], ANTENNA_POS, 0),
+        ("4.txt  +Doppler vel", "4.txt", ["--sim-gnss-vel", "--lever-arm", "0", "0", "0"], np.zeros(3), 0),
+        ("6-24-2 no-odom +Doppler", "6-24-2.txt", ["--no-odom", "--sim-gnss-vel"], ANTENNA_POS, 0),
+        ("6-24-2 +12deg IMU mount", "6-24-2.txt", ["--inject-imu-mount-yaw", "12", "--imu-mount-yaw", "12"], ANTENNA_POS, 0),
+        ("6-24-2 90m/s2 IMU shock", "6-24-2.txt", ["--inject-imu-shock", "500", "502"], ANTENNA_POS, 0),
+        ("6-24-2 no-mag no-odom 500s", "6-24-2.txt", ["--no-mag", "--no-odom", "--skip-sec", "500"], ANTENNA_POS, 500.0),
+    ]
+    for label, ds, extra, lever, skip_s in ext_cases:
+        ip = os.path.join(DATA_DIR, ds)
+        safe = "".join(ch if ch.isalnum() else "_" for ch in label)
+        op, _, diag = run_case(ip, f"F_{safe}.txt", extra_args=extra)
+        out = load_output(op)
+        eff_skip = 0
+        if skip_s > 0.0:
+            _, _, _, imu, _ = parse_clean(ip)
+            eff_skip = find_post_lock_row(ip, 1.5, after_time=imu[0][1] + skip_s)
+        summarize(label, out, None, eval_gnss_metrics(ip, out, lever_arm=lever, skip_rows_before=eff_skip), diag)
+
 
 if __name__ == "__main__":
     main()

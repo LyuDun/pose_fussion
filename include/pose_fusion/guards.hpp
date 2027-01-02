@@ -104,6 +104,7 @@ class OdomGuard {
     }
     double GetLastVx() const { return last_vx_; }
     double GetLastVw() const { return last_vw_; }
+    double GetLinAccelX() const { return lin_accel_x_; }
     double GetScale() const { return odom_scale_; }
     double GetScaleStd() const { return std::sqrt(scale_var_); }
     int GetScaleUpdates() const { return scale_updates_; }
@@ -136,6 +137,7 @@ class OdomGuard {
     double last_time_ = 0.0;
     double last_vx_ = 0.0;
     double last_vw_ = 0.0;
+    double lin_accel_x_ = 0.0;
     double last_slip_time_ = -1e9;
     double last_long_slip_time_ = -1e9;
     int zero_fault_count_ = 0;
@@ -228,11 +230,14 @@ class RtkConsistencyGuard {
         bool is_clean = true;
         double extra_noise_scale = 1.0;
         double max_pos_step = -1.0;
+        bool has_rollback = false;
+        Vec2 rollback_pos_xy;
     };
 
     void Reset();
 
     EvalResult Evaluate(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
+                        const Vec2& curr_global_p_xy,
                         double global_yaw, double local_yaw, bool yaw_locked,
                         bool is_static, bool is_float,
                         bool odom_fresh_healthy, double odom_scale_std,
@@ -241,20 +246,23 @@ class RtkConsistencyGuard {
                         bool has_gnss_vel = false, const Vec2& gnss_vel_xy = Vec2::Zero());
 
     void OnAccepted(double t, const Vec3& gnss_body_pos, const Vec3& local_p,
+                    const Vec2& global_p_xy,
                     double global_yaw, double local_yaw, bool yaw_locked, bool is_clean);
 
     bool IsSlowDriftActive() const { return slow_drift_active_; }
     double GetCusumNorm() const { return std::max(cusum_vec_.Norm(), doppler_cusum_.Norm()); }
+    int GetRollbackCount() const { return rollback_count_; }
 
    private:
     struct Anchor {
         double t = 0.0;
         Vec2 gnss_xy;
         Vec2 local_xy;
+        Vec2 global_p_xy;
         double cum_path = 0.0;
         Anchor() = default;
-        Anchor(double t_, const Vec2& g_, const Vec2& l_, double c_)
-            : t(t_), gnss_xy(g_), local_xy(l_), cum_path(c_) {}
+        Anchor(double t_, const Vec2& g_, const Vec2& l_, const Vec2& gp_, double c_)
+            : t(t_), gnss_xy(g_), local_xy(l_), global_p_xy(gp_), cum_path(c_) {}
     };
 
     Vec2 RotateLocalToGlobal(const Vec2& v) const {
@@ -266,7 +274,7 @@ class RtkConsistencyGuard {
     static double ComputeNormalizedSigma(const Vec2& r, const Vec2& dpl, double dL, double dt,
                                          double gnss_xy_std, double odom_scale_std, double yaw_std);
 
-    void PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, double cum_path);
+    void PushAnchor(double t, const Vec2& g_xy, const Vec2& l_xy, const Vec2& gp_xy, double cum_path);
 
     bool has_clean_ = false;
     bool has_psi_ = false;
@@ -275,6 +283,8 @@ class RtkConsistencyGuard {
     double last_clean_path_ = 0.0;
     Vec3 last_clean_gnss_;
     Vec3 last_clean_local_;
+    Vec2 last_clean_global_p_;
+    int rollback_count_ = 0;
 
     double cum_path_len_ = 0.0;
     bool has_prev_local_ = false;
@@ -301,6 +311,7 @@ class RtkConsistencyGuard {
     Vec2 pending_cusum_vec_;
     bool has_pending_cusum_ = false;
     bool slow_drift_active_ = false;
+    bool rollback_done_this_episode_ = false;
 
     bool has_doppler_prev_ = false;
     double last_doppler_t_ = 0.0;
@@ -401,6 +412,82 @@ class ImuNoiseCalibrator {
     int blocks_ = 0;
     double est_gyro_std_ = 0.0;
     double est_acce_std_ = 0.0;
+};
+
+/**
+ * GNSS 传输/解算延迟在线 1D Kalman 估计器（零堆分配，带失配自愈）
+ */
+class GnssDelayEstimator {
+   public:
+    void Configure(double init_delay_sec = 0.0);
+    void Reset();
+    void UpdateFromAccel(const Vec2& v_gnss_raw, const Vec2& v_odom_mid,
+                         const Vec2& a_odom_w, double vel_std);
+    double GetDelay() const { return delay_; }
+
+   private:
+    double delay_ = 0.0;
+    double var_ = 0.015 * 0.015;
+    int mismatch_streak_ = 0;
+};
+
+/**
+ * 轮轴杆臂 l_odo 与 IMU 安装偏航角在线自标定器（紧先验 + 失配自愈）
+ */
+class OdomExtrinsicCalibrator {
+   public:
+    void Configure(const Vec3& init_odom_lever = Vec3::Zero(), double init_mount_yaw = 0.0);
+    void Reset();
+    void UpdateOdomLever(double omega_z, const Vec2& v_gnss_body_xy,
+                         double odom_vx_scaled, double vel_std);
+    void UpdateMountYaw(const Vec2& a_chassis_xy, const Vec2& a_imu_lvl_xy);
+
+    const Vec3& GetOdomLever() const { return odom_lever_; }
+    double GetMountYaw() const { return mount_yaw_; }
+
+   private:
+    Vec3 odom_lever_;
+    double var_lx_ = 0.02 * 0.02;
+    double var_ly_ = 0.02 * 0.02;
+    int lever_mis_x_ = 0;
+    int lever_mis_y_ = 0;
+    int lever_updates_ = 0;
+
+    double mount_yaw_ = 0.0;
+    double var_yaw_ = 0.02 * 0.02;
+    int yaw_mis_ = 0;
+    int yaw_mis_sign_ = 0;
+    int yaw_updates_ = 0;
+};
+
+/**
+ * 5 假设高斯和航向滤波器 EKFGSF_yaw（源自 PX4-EKF2，零堆分配）
+ * 无磁、无轮速、倒车起步或强磁异常后快速锁定/自愈绝对航向
+ */
+class EkfGsfYaw {
+   public:
+    static constexpr int kNumModels = 5;
+
+    EkfGsfYaw() { Reset(); }
+    void Reset();
+    void Predict(double dt, double ax_lvl, double ay_lvl, double gz_lvl,
+                 double acce_var, double gyro_var);
+    void UpdateVel(double vE_meas, double vN_meas, double vel_std);
+    bool GetYaw(double& yaw_out, double& yaw_std_out) const;
+    bool IsValid() const;
+
+   private:
+    struct Model {
+        double vE = 0.0;
+        double vN = 0.0;
+        double yaw = 0.0;
+        Mat3 P = Mat3::Identity();
+        double w = 0.2;
+    };
+
+    Model models_[kNumModels];
+    int vel_updates_ = 0;
+    double accel_energy_ = 0.0;
 };
 
 }  // namespace pose_fusion
