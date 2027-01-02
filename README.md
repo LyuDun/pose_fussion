@@ -30,10 +30,12 @@ src/
 examples/
   run_dataset.cpp     # 命令行评测/压测工具
 data/
-  manifest.csv        # 15 组数据集索引与元信息（类别、时长、帧数、天线杆臂）
+  manifest.csv        # 32 组数据集索引与元信息（类别、时长、帧数、天线杆臂）
   rtk_mower/          # 10 组室外 RTK 割草机 CSV 数据集
   indoor_no_gnss/     # 4 组室内无 GNSS CSV 数据集
   vehicle_100hz/      # 1 组 100Hz 车载跨平台 CSV 数据集
+  field_mower_rtk/    # 13 组实车割草机 RTK 融合 CSV 数据集（含状态切换/打滑/filt254）
+  field_mower_odom/   # 4 组实车割草机无 GNSS ODOM+IMU CSV 数据集
 eval_fusion.py        # 全量基准测试（Suite A/B/C1/C2/C2b/C3/C4/D/E/F/G）
 ```
 
