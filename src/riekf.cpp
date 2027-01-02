@@ -487,7 +487,7 @@ bool RIEKF::ObserveGravity(const Vec3& raw_acce, const Vec3& omega, double odom_
 
 bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
                               double extra_noise_scale, bool allow_adapt,
-                              const Vec3& odom_lever_arm) {
+                              const Vec3& odom_lever_arm, bool allow_hard_reject) {
     const Vec3 z_vb(odom_scale * odom.vx, 0.0, 0.0);
     const Vec3 v_b = R_.Inverse() * v_ + last_gyro_unbiased_.Cross(odom_lever_arm);
     const Vec3 innov_v = z_vb - v_b;
@@ -515,11 +515,13 @@ bool RIEKF::ObserveWheelSpeed(const OdomData& odom, double odom_scale,
     if (!S.AllFinite() || !Invert3(S, S_inv, 1e-18)) return false;
 
     const double d2 = (innov.Transpose() * (S_inv * innov))(0, 0);
-    if (!std::isfinite(d2) || d2 > 4.0 * options_.odom_chi2_thresh) return false;
+    if (!std::isfinite(d2)) return false;
+    if (allow_hard_reject && d2 > 4.0 * options_.odom_chi2_thresh) return false;
 
     bool huber_scaled = false;
     if (d2 > options_.odom_chi2_thresh) {
-        R_mat *= (d2 / options_.odom_chi2_thresh);
+        const double ratio = d2 / options_.odom_chi2_thresh;
+        R_mat *= allow_hard_reject ? ratio : std::min(ratio, 25.0);
         huber_scaled = true;
     }
 

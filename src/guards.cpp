@@ -261,7 +261,7 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
     // 3) 持续顶死/湿滑草地纵向空转检测（结合 GNSS 真实地速，防止打滑轮速反杀真 RTK）
     const double abs_v_odom = std::fabs(odom_scale_ * vx);
     if (healthy_ && gnss_fresh && abs_v_odom > 0.20) {
-        if (recent_gnss_speed < 0.30 * abs_v_odom && (abs_v_odom - recent_gnss_speed) > 0.25) {
+        if (recent_gnss_speed < 0.45 * abs_v_odom && (abs_v_odom - recent_gnss_speed) > 0.30) {
             if (stall_spin_count_ < 100) ++stall_spin_count_;
             if (stall_spin_count_ >= 12) {
                 stalled_spin_ = true;
@@ -270,7 +270,7 @@ void OdomGuard::Update(double t, double vx, double vw, double last_gyro_z,
                 last_long_slip_time_ = t;
                 long_slip_scale_ = 25.0;
             }
-        } else if (recent_gnss_speed >= 0.45 * abs_v_odom) {
+        } else if (recent_gnss_speed >= 0.60 * abs_v_odom) {
             stall_spin_count_ = 0;
             stalled_spin_ = false;
         }
@@ -504,7 +504,7 @@ double RtkConsistencyGuard::ComputeNormalizedSigma(const Vec2& r, const Vec2& dp
     const double loop_excess = std::max(0.0, dL - D);  // 往复折返路径中起止弦长抵消的航向耦合残余
     const double v_iso = 2.0 * eff_sg * eff_sg +
                          0.065 * 0.065 * dL +
-                         (0.025 * dL) * (0.025 * dL) +
+                         (0.035 * dL) * (0.035 * dL) +
                          (0.5 * eff_yaw_std * loop_excess) * (0.5 * eff_yaw_std * loop_excess) +
                          0.004 * 0.004 * dt +
                          sync_std * sync_std +
@@ -696,7 +696,6 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
     const Vec2 dp_gnss = g_xy - last_clean_gnss_.Head2();
     const double dL_clean = std::max(0.0, cum_path_len_ - last_clean_path_);
     const Vec2 dp_loc_g = can_rotate ? RotateLocalToGlobal(l_xy - last_clean_local_.Head2()) : Vec2::Zero();
-    const double d_loc = dp_loc_g.Norm();
     const Vec2 offset_vec = dp_gnss - dp_loc_g;
 
     // 1) 统一 2x2 各向异性多尺度 GLR（天然统一覆盖短窗跳变、多径、静止 8mm/s 慢漂与 120~260s 长时漂移）
@@ -749,7 +748,7 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double decay = std::exp(-dt_clean / std::max(10.0, options.rtk_cusum_tau_sec));
             cusum_cand = cusum_vec_ * decay + offset_vec;
             const double nrm = cusum_cand.Norm();
-            const double allow = options.rtk_cusum_k_time * dt_clean + options.rtk_cusum_k_dist * d_loc;
+            const double allow = options.rtk_cusum_k_time * dt_clean + options.rtk_cusum_k_dist * dL_clean;
             if (nrm <= allow) {
                 cusum_cand = Vec2::Zero();
             } else {
@@ -845,10 +844,13 @@ RtkConsistencyGuard::EvalResult RtkConsistencyGuard::Evaluate(
             const double drift_proj = (off_norm > 0.05)
                                           ? ((streak_err_vec.x * offset_vec.x + streak_err_vec.y * offset_vec.y) / off_norm)
                                           : 0.0;
-            const double drift_away_th = slow_drift_active_ ? std::max(0.032, 1.0 * eff_sg)
-                                                            : std::max(0.04, 1.2 * eff_sg);
+            const double drift_away_th =
+                (is_static || dL_streak < 0.15)
+                    ? (slow_drift_active_ ? std::max(0.032, 1.0 * eff_sg)
+                                          : std::max(0.04, 1.2 * eff_sg))
+                    : std::max(0.08, 0.05 * dL_streak + 2.0 * eff_sg);
             const bool still_drifting_away = (drift_proj > drift_away_th);
-            if (z_step < 3.0 && z_cum < 2.2 && !still_drifting_away) {
+            if (z_step < 3.0 && z_cum < 2.8 && !still_drifting_away) {
                 ++consistent_step_streak_;
             } else {
                 streak_anchor_time_ = t;

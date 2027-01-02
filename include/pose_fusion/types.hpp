@@ -211,7 +211,7 @@ struct FilterOptions {
     double rtk_glr_reject_sigma = 4.0;    // 无量纲各向异性 GLR 硬拒收阈值 (sigma)
     double rtk_cusum_thresh = 0.40;       // m (2D 矢量 Page-CUSUM 超慢漂移基准阈值，按 GNSS 精度自适应缩放)
     double rtk_cusum_k_time = 0.003;      // m/s (时间松弛项)
-    double rtk_cusum_k_dist = 0.016;      // 无量纲 (距离松弛项，吸收真实草地 1.5~2% 滑动不误报)
+    double rtk_cusum_k_dist = 0.032;      // 无量纲 (距离松弛项，吸收真实草地 ~3% 滑动不误报)
     double rtk_cusum_tau_sec = 90.0;      // s (指数遗忘时间常数)
 
     // 残差自适应噪声 (RA-EKF)

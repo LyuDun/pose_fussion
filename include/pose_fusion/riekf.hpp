@@ -23,7 +23,8 @@ class RIEKF {
     bool ObserveGravity(const Vec3& raw_acce, const Vec3& omega, double odom_lin_accel_x = 0.0);
     bool ObserveWheelSpeed(const OdomData& odom, double odom_scale = 1.0,
                            double extra_noise_scale = 1.0, bool allow_adapt = true,
-                           const Vec3& odom_lever_arm = Vec3::Zero());
+                           const Vec3& odom_lever_arm = Vec3::Zero(),
+                           bool allow_hard_reject = true);
     bool ObserveNonHolonomic(double lat_noise, double vert_noise);
     bool ObserveZeroVelocity();
     bool ObserveZeroAngularRate(const Vec3& raw_gyro);

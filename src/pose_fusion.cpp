@@ -278,16 +278,19 @@ void PoseFusion::ProcessOdom(const OdomData& odom) {
                                     ? odom_ext_cal_.GetOdomLever()
                                     : config_.odom_lever_arm;
 
+    const bool global_hard_reject = gnss_raw_fresh;
     if (odom_guard_.IsStalledSpin()) {
         // 持续顶死/湿滑空转：隔离全局层轮速；有新鲜 GNSS 时同步隔离局部层，避免打滑反杀真 RTK
         if (!gnss_raw_fresh) {
-            local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, false, eff_odom_lever);
+            local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, false, eff_odom_lever, false);
         }
     } else {
-        if (yaw_locked_ || !config_.use_gnss) {
-            global_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt, eff_odom_lever);
+        if (yaw_locked_ || !config_.use_gnss || !gnss_raw_fresh) {
+            global_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt,
+                                             eff_odom_lever, global_hard_reject);
         }
-        local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt, eff_odom_lever);
+        local_filter_.ObserveWheelSpeed(odom, scale, slip_noise, allow_adapt,
+                                        eff_odom_lever, false);
     }
 
     UpdateMode(odom.t);
